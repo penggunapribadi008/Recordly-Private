@@ -5,7 +5,7 @@ import path from "node:path";
 import { app, ipcMain } from "electron";
 import { readAppSetting, writeAppSetting } from "../../appSettingsStore";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
-import { getMonitorHandles, type WinMonitorHandle } from "../monitorResolver";
+import type { WinMonitorHandle } from "../monitorResolver";
 import { getScreen, moveFileWithOverwrite } from "../utils";
 import {
 	buildStitchFfmpegArgs,
