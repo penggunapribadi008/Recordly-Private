@@ -601,6 +601,21 @@ interface Window {
 			cursors: Record<string, SystemCursorAsset>;
 			error?: string;
 		}>;
+		onRecordingHotkey: (
+			callback: (action: "toggle-recording" | "pause-resume") => void,
+		) => () => void;
+		getRecordingHotkeys: () => Promise<{
+			hotkeys: { enabled: boolean; toggleRecording: string; pauseResume: string };
+			failed: Array<"toggle-recording" | "pause-resume">;
+		}>;
+		setRecordingHotkeys: (hotkeys: {
+			enabled: boolean;
+			toggleRecording: string;
+			pauseResume: string;
+		}) => Promise<{
+			hotkeys: { enabled: boolean; toggleRecording: string; pauseResume: string };
+			failed: Array<"toggle-recording" | "pause-resume">;
+		}>;
 		onStopRecordingFromTray: (callback: () => void) => () => void;
 		onRecordingStateChanged: (
 			callback: (state: { recording: boolean; sourceName: string }) => void,

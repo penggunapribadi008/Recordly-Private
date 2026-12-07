@@ -621,6 +621,24 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSystemCursorAssets: () => {
 		return ipcRenderer.invoke("get-system-cursor-assets");
 	},
+	onRecordingHotkey: (callback: (action: "toggle-recording" | "pause-resume") => void) => {
+		const listener = (
+			_event: Electron.IpcRendererEvent,
+			action: "toggle-recording" | "pause-resume",
+		) => callback(action);
+		ipcRenderer.on("recording-hotkey", listener);
+		return () => ipcRenderer.removeListener("recording-hotkey", listener);
+	},
+	getRecordingHotkeys: () => {
+		return ipcRenderer.invoke("get-recording-hotkeys");
+	},
+	setRecordingHotkeys: (hotkeys: {
+		enabled: boolean;
+		toggleRecording: string;
+		pauseResume: string;
+	}) => {
+		return ipcRenderer.invoke("set-recording-hotkeys", hotkeys);
+	},
 	onStopRecordingFromTray: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("stop-recording-from-tray", listener);

@@ -17,6 +17,7 @@ import {
 } from "electron";
 import { RECORDINGS_DIR } from "./appPaths";
 import { showCursor } from "./cursorHider";
+import { setupRecordingHotkeys, unregisterRecordingHotkeys } from "./globalHotkeys";
 import { getGpuSwitches } from "./gpuSwitches";
 import {
 	cleanupAllExportStreams,
@@ -870,6 +871,7 @@ app.on("before-quit", () => {
 	showCursor();
 	cleanupNativeVideoExportSessions();
 	cleanupWebcamTrackExportJobs();
+	unregisterRecordingHotkeys();
 	void cleanupAllExportStreams();
 });
 
@@ -894,6 +896,14 @@ app.whenReady().then(async () => {
 	if (process.platform === "win32") {
 		app.setAppUserModelId("dev.recordly.app");
 	}
+
+	// Global recording hotkeys: forwarded to the HUD window, which owns the recorder.
+	setupRecordingHotkeys((action) => {
+		const hud = getHudOverlayWindow();
+		if (hud && !hud.isDestroyed()) {
+			hud.webContents.send("recording-hotkey", action);
+		}
+	});
 
 	session.defaultSession.setPermissionCheckHandler(
 		(webContents, permission, requestingOrigin, details) => {

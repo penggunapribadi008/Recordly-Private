@@ -2423,6 +2423,32 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		startRecording();
 	};
 
+	// Global hotkeys (registered in the main process) arrive here. A ref keeps the handler
+	// pointing at the latest state without re-subscribing on every render.
+	const recordingHotkeyHandler = useRef<(action: "toggle-recording" | "pause-resume") => void>(
+		() => {},
+	);
+	recordingHotkeyHandler.current = (action) => {
+		if (action === "toggle-recording") {
+			void toggleRecording();
+			return;
+		}
+
+		if (!recording || starting || countdownActive || finalizing) {
+			return;
+		}
+		if (paused) {
+			resumeRecording();
+		} else {
+			pauseRecording();
+		}
+	};
+	useEffect(() => {
+		return window.electronAPI?.onRecordingHotkey?.((action) => {
+			recordingHotkeyHandler.current(action);
+		});
+	}, []);
+
 	return {
 		recording,
 		paused,
