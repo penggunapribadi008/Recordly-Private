@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electron";
+import { abortMultiDisplayCapture, registerMultiDisplayHandlers } from "./recording/multiDisplayCapture";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
 import { registerCaptionHandlers } from "./register/captions";
@@ -34,6 +35,7 @@ export function getSelectedSourceId(): string | null {
 }
 
 export function killWindowsCaptureProcess() {
+	abortMultiDisplayCapture();
 	if (windowsCaptureProcess) {
 		try {
 			windowsCaptureProcess.kill();
@@ -70,6 +72,7 @@ export function registerIpcHandlers(
 	registerAnnouncementHandlers();
 	registerAssetHandlers();
 	registerExportHandlers();
+	registerMultiDisplayHandlers();
 	registerWebcamTrackExportHandlers();
 	registerCaptionHandlers();
 	registerProjectHandlers();

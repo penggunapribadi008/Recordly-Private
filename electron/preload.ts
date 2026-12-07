@@ -621,6 +621,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSystemCursorAssets: () => {
 		return ipcRenderer.invoke("get-system-cursor-assets");
 	},
+	getMultiDisplayRecording: () => {
+		return ipcRenderer.invoke("get-multi-display-recording");
+	},
+	setMultiDisplayRecording: (enabled: boolean) => {
+		return ipcRenderer.invoke("set-multi-display-recording", enabled);
+	},
 	onRecordingHotkey: (callback: (action: "toggle-recording" | "pause-resume") => void) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,

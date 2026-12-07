@@ -601,6 +601,16 @@ interface Window {
 			cursors: Record<string, SystemCursorAsset>;
 			error?: string;
 		}>;
+		getMultiDisplayRecording: () => Promise<{
+			supported: boolean;
+			monitorCount: number;
+			enabled: boolean;
+		}>;
+		setMultiDisplayRecording: (enabled: boolean) => Promise<{
+			supported: boolean;
+			monitorCount: number;
+			enabled: boolean;
+		}>;
 		onRecordingHotkey: (
 			callback: (action: "toggle-recording" | "pause-resume") => void,
 		) => () => void;

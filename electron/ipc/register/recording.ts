@@ -74,6 +74,14 @@ import {
 	waitForNativeCaptureStart,
 	waitForNativeCaptureStop,
 } from "../recording/mac";
+import {
+	abortMultiDisplayCapture,
+	beginMultiDisplayCapture,
+	finishMultiDisplayCapture,
+	pauseMultiDisplayCapture,
+	resumeMultiDisplayCapture,
+} from "../recording/multiDisplayCapture";
+import { remapNormalizedPoint } from "../recording/multiDisplayLayout";
 import { resolveRecordedVideoStoragePath } from "../recording/storagePath";
 import {
 	attachWindowsCaptureLifecycle,
@@ -122,6 +130,7 @@ import {
 	setNativeCaptureSystemAudioPath,
 	setNativeCaptureTargetPath,
 	setNativeScreenRecordingActive,
+	pendingCursorSamples,
 	setPendingCursorSamples,
 	setWindowsCaptureOutputBuffer,
 	setWindowsCapturePaused,
@@ -440,6 +449,8 @@ export function registerRecordingHandlers(
 				}
 
 				let wcProc: ChildProcessWithoutNullStreams | null = null;
+				let knownMonitors: ReturnType<typeof getMonitorHandles> = [];
+				let primaryMonitorHandle: number | null = null;
 				let tempVideoPath: string | null = null;
 				let tempSystemAudioPath: string | null = null;
 				let tempMicPath: string | null = null;
@@ -494,8 +505,10 @@ export function registerRecordingHandlers(
 								monitor.y === Math.round(captureTarget.bounds.y),
 						);
 
+						knownMonitors = monitors;
 						if (matchedMonitor) {
 							config.displayId = matchedMonitor.handle;
+							primaryMonitorHandle = matchedMonitor.handle;
 						} else {
 							// Fallback to coordinate-based matching if handle resolution fails
 							config.displayId = captureTarget.displayId;
@@ -562,6 +575,18 @@ export function registerRecordingHandlers(
 					setWindowsCaptureStopRequested(false);
 					setWindowsCapturePaused(false);
 
+					// "Record all monitors": extra captures are spawned first so every monitor
+					// begins at about the same moment as the primary one.
+					const multiDisplay =
+						captureTarget.kind === "display"
+							? beginMultiDisplayCapture({
+									monitors: knownMonitors,
+									primaryHandle: primaryMonitorHandle,
+									exePath,
+									timestamp,
+								})
+							: null;
+
 					wcProc = spawn(exePath, [JSON.stringify(config)], {
 						cwd: recordingsDir,
 						stdio: ["pipe", "pipe", "pipe"],
@@ -582,6 +607,7 @@ export function registerRecordingHandlers(
 					});
 
 					await waitForWindowsCaptureStart(wcProc);
+					await multiDisplay?.finishStart(Date.now());
 					const microphoneFallbackRequired =
 						browserMicFallbackRequested ||
 						shouldUseWindowsBrowserMicrophoneFallback(captureOutput, options);
@@ -623,6 +649,7 @@ export function registerRecordingHandlers(
 						error: String(error),
 					});
 					console.error("Failed to start native Windows capture:", error);
+					abortMultiDisplayCapture();
 					try {
 						if (wcProc) wcProc.kill();
 					} catch {
@@ -996,6 +1023,9 @@ export function registerRecordingHandlers(
 					}
 					const validation = await validateRecordedVideo(finalVideoPath);
 
+					// "Record all monitors": merge the extra monitor videos into the primary file.
+					const multiDisplayResult = await finishMultiDisplayCapture(finalVideoPath);
+
 					setWindowsCaptureProcess(null);
 					setWindowsNativeCaptureActive(false);
 					setNativeScreenRecordingActive(false);
@@ -1028,6 +1058,22 @@ export function registerRecordingHandlers(
 
 					// Persist cursor telemetry before returning so the editor can find it immediately
 					snapshotCursorTelemetryForPersistence();
+					if (
+						!multiDisplayResult.stitched &&
+						multiDisplayResult.recordedAgainstRect &&
+						multiDisplayResult.primaryRect
+					) {
+						// Stitching failed, so the video only shows the primary monitor: express the
+						// cursor positions (recorded against the whole desktop) relative to it.
+						const from = multiDisplayResult.recordedAgainstRect;
+						const to = multiDisplayResult.primaryRect;
+						setPendingCursorSamples(
+							pendingCursorSamples.map((sample) => ({
+								...sample,
+								...remapNormalizedPoint(sample, from, to),
+							})),
+						);
+					}
 					try {
 						await persistPendingCursorTelemetry(finalVideoPath);
 					} catch (error) {
@@ -1040,6 +1086,7 @@ export function registerRecordingHandlers(
 					return { success: true, path: finalVideoPath };
 				} catch (error) {
 					console.error("Failed to stop native Windows capture:", error);
+					abortMultiDisplayCapture();
 					const fallbackPath = await resolveExistingPath(
 						windowsCaptureTargetPath,
 						stagedTempVideoPath,
@@ -1317,6 +1364,7 @@ export function registerRecordingHandlers(
 
 			try {
 				windowsCaptureProcess.stdin.write("pause\n");
+				pauseMultiDisplayCapture();
 				setWindowsCapturePaused(true);
 				return { success: true };
 			} catch (error) {
@@ -1373,6 +1421,7 @@ export function registerRecordingHandlers(
 
 			try {
 				windowsCaptureProcess.stdin.write("resume\n");
+				resumeMultiDisplayCapture();
 				setWindowsCapturePaused(false);
 				return { success: true };
 			} catch (error) {

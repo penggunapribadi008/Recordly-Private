@@ -4,6 +4,8 @@ import {
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
 } from "../constants";
+import { normalizePointToRect } from "../recording/multiDisplayLayout";
+import { getMultiDisplayUnionRect } from "../recording/multiDisplayState";
 import {
 	activeCursorSamples,
 	currentCursorVisualType,
@@ -175,6 +177,14 @@ export function getNormalizedCursorPoint() {
 	const cursor = isLinuxCacheFresh
 		? { x: linuxCursorCache.x / primarySf, y: linuxCursorCache.y / primarySf }
 		: fallbackCursor;
+
+	// "Record all monitors": the video covers the whole desktop, so the cursor position is
+	// expressed relative to that area (in physical pixels, matching the stitched video).
+	const multiDisplayRect = getMultiDisplayUnionRect();
+	if (multiDisplayRect && process.platform === "win32") {
+		const physical = getScreen().dipToScreenPoint(cursor);
+		return normalizePointToRect(physical, multiDisplayRect);
+	}
 
 	const windowBounds = selectedSource?.id?.startsWith("window:") ? selectedWindowBounds : null;
 	if (windowBounds) {

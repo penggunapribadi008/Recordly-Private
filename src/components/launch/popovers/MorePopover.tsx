@@ -2,6 +2,10 @@ import {
 	EyeIcon,
 	EyeSlashIcon,
 	FolderOpenIcon,
+	KeyboardIcon,
+	MonitorIcon,
+	PauseIcon,
+	RecordIcon,
 	TranslateIcon,
 	VideoCameraIcon,
 	ArrowClockwiseIcon,
@@ -16,6 +20,14 @@ import { useTheme } from "@/contexts/ThemeContext";
 import type { AppLocale } from "@/i18n/config";
 import { SUPPORTED_LOCALES } from "@/i18n/config";
 import styles from "../LaunchWindow.module.css";
+import { useMultiDisplayRecording } from "../hooks/useMultiDisplayRecording";
+import { useRecordingHotkeys } from "../hooks/useRecordingHotkeys";
+import {
+	formatHotkeyLabel,
+	nextHotkeyPreset,
+	PAUSE_RESUME_PRESETS,
+	TOGGLE_RECORDING_PRESETS,
+} from "../recordingHotkeyPresets";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
 import { DropdownItem, HudPopover } from "./PopoverScaffold";
 
@@ -61,6 +73,9 @@ export function MorePopover({
 	const { preference, setPreference } = useTheme();
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
+	const { hotkeys, failed: failedHotkeys, update: updateHotkeys } = useRecordingHotkeys();
+	const { state: multiDisplay, setEnabled: setMultiDisplayEnabled } = useMultiDisplayRecording();
+	const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
 	return (
 		<HudPopover
@@ -124,6 +139,114 @@ export function MorePopover({
 					{t("recording.previewUpdateUi", "Preview Update UI")}
 				</DropdownItem>
 			) : null}
+			{multiDisplay?.supported && multiDisplay.monitorCount > 1 && (
+				<>
+					<div className={styles.ddLabel} style={{ marginTop: 4 }}>
+						{t("recording.monitors", "Monitors")}
+					</div>
+					<DropdownItem
+						icon={<MonitorIcon size={16} />}
+						selected={multiDisplay.enabled}
+						onClick={() => {
+							void setMultiDisplayEnabled(!multiDisplay.enabled);
+						}}
+					>
+						{multiDisplay.enabled
+							? t("recording.allMonitorsOn", "Record all monitors: on")
+							: t("recording.allMonitorsOff", "Record all monitors: off")}
+					</DropdownItem>
+					<div
+						style={{
+							padding: "2px 12px 0",
+							fontSize: 10,
+							color: "var(--launch-text-muted)",
+						}}
+					>
+						{t(
+							"recording.allMonitorsHint",
+							"Applies to the next screen recording. Joined into one wide video.",
+						)}
+					</div>
+				</>
+			)}
+			{hotkeys && (
+				<>
+					<div className={styles.ddLabel} style={{ marginTop: 4 }}>
+						{t("recording.hotkeys", "Hotkeys")}
+					</div>
+					<DropdownItem
+						icon={<KeyboardIcon size={16} />}
+						selected={hotkeys.enabled}
+						onClick={() => {
+							void updateHotkeys({ ...hotkeys, enabled: !hotkeys.enabled });
+						}}
+					>
+						{hotkeys.enabled
+							? t("recording.hotkeysOn", "Global hotkeys: on")
+							: t("recording.hotkeysOff", "Global hotkeys: off")}
+					</DropdownItem>
+					{hotkeys.enabled && (
+						<>
+							<DropdownItem
+								icon={<RecordIcon size={16} />}
+								onClick={() => {
+									void updateHotkeys({
+										...hotkeys,
+										toggleRecording: nextHotkeyPreset(
+											hotkeys.toggleRecording,
+											TOGGLE_RECORDING_PRESETS,
+											hotkeys.pauseResume,
+										),
+									});
+								}}
+								trailing={
+									<span className="ml-auto pl-3 text-[11px] opacity-70">
+										{formatHotkeyLabel(hotkeys.toggleRecording, isMac)}
+										{failedHotkeys.includes("toggle-recording") ? " !" : ""}
+									</span>
+								}
+							>
+								{t("recording.hotkeyToggle", "Start / stop")}
+							</DropdownItem>
+							<DropdownItem
+								icon={<PauseIcon size={16} />}
+								onClick={() => {
+									void updateHotkeys({
+										...hotkeys,
+										pauseResume: nextHotkeyPreset(
+											hotkeys.pauseResume,
+											PAUSE_RESUME_PRESETS,
+											hotkeys.toggleRecording,
+										),
+									});
+								}}
+								trailing={
+									<span className="ml-auto pl-3 text-[11px] opacity-70">
+										{formatHotkeyLabel(hotkeys.pauseResume, isMac)}
+										{failedHotkeys.includes("pause-resume") ? " !" : ""}
+									</span>
+								}
+							>
+								{t("recording.hotkeyPause", "Pause / resume")}
+							</DropdownItem>
+							<div
+								style={{
+									padding: "2px 12px 0",
+									fontSize: 10,
+									color: "var(--launch-text-muted)",
+								}}
+							>
+								{failedHotkeys.length > 0
+									? t(
+											"recording.hotkeyConflict",
+											"! This key is used by another app. Click to pick another.",
+										)
+									: t("recording.hotkeyHint", "Click a row to change its key.")}
+							</div>
+						</>
+					)}
+				</>
+			)}
 			<div className={styles.ddLabel} style={{ marginTop: 4 }}>
 				{t("recording.appearance", "Appearance")}
 			</div>
