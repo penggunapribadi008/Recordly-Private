@@ -79,6 +79,7 @@ import {
 	beginMultiDisplayCapture,
 	finishMultiDisplayCapture,
 	isMonitorFollowCameraEnabled,
+	markMultiDisplayCursorClockStarted,
 	pauseMultiDisplayCapture,
 	resumeMultiDisplayCapture,
 } from "../recording/multiDisplayCapture";
@@ -1082,6 +1083,36 @@ export function registerRecordingHandlers(
 							})),
 						);
 					}
+					if (multiDisplayResult.recordedAgainstRect) {
+						// Small note next to the video so timing problems can be diagnosed afterwards.
+						void fs
+							.writeFile(
+								`${finalVideoPath}.multi-display.json`,
+								JSON.stringify(
+									{
+										stitched: multiDisplayResult.stitched,
+										singleMonitorView: Boolean(multiDisplayResult.camera),
+										cursorLeadInMs: multiDisplayResult.cursorLeadInMs,
+										monitors: multiDisplayResult.monitorRects,
+									},
+									null,
+									2,
+								),
+								"utf-8",
+							)
+							.catch(() => undefined);
+					}
+					if (multiDisplayResult.cursorLeadInMs > 0) {
+						// The video holds footage from before the cursor clock started (native capture
+						// starts first); move the cursor timeline forward so clicks land on time.
+						const leadInMs = multiDisplayResult.cursorLeadInMs;
+						setPendingCursorSamples(
+							pendingCursorSamples.map((sample) => ({
+								...sample,
+								timeMs: sample.timeMs + leadInMs,
+							})),
+						);
+					}
 					if (
 						!multiDisplayResult.stitched &&
 						multiDisplayResult.recordedAgainstRect &&
@@ -1943,6 +1974,7 @@ export function registerRecordingHandlers(
 			setActiveCursorSamples([]);
 			setPendingCursorSamples([]);
 			setCursorCaptureStartTimeMs(Date.now());
+			markMultiDisplayCursorClockStarted();
 			resetCursorCaptureClock();
 			setLinuxCursorScreenPoint(null);
 			setLastLeftClick(null);

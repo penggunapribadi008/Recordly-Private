@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildStitchFilterComplex,
+	computeCursorLeadInMs,
 	getStitchCanvasSize,
 	makeEven,
 	normalizePointToRect,
@@ -63,5 +64,58 @@ describe("buildStitchFilterComplex", () => {
 		expect(() =>
 			buildStitchFilterComplex([{ path: "a.mp4", rect: primary, startDelayMs: 0 }], 60),
 		).toThrow();
+	});
+});
+
+describe("computeCursorLeadInMs", () => {
+	it("measures the footage recorded before the cursor clock started (warm start)", () => {
+		// capture starts at 0, paused at 1500 for a 5s countdown, resumed at 6500,
+		// cursor clock starts 40ms later: the video already holds 1500ms + 40ms.
+		expect(
+			computeCursorLeadInMs({
+				primaryStartedAtMs: 0,
+				cursorStartedAtMs: 6540,
+				pausedAccumMs: 5000,
+				pauseStartedAtMs: null,
+			}),
+		).toBe(1540);
+	});
+
+	it("handles a still-running pause and a plain start with no pause", () => {
+		expect(
+			computeCursorLeadInMs({
+				primaryStartedAtMs: 1000,
+				cursorStartedAtMs: 4000,
+				pausedAccumMs: 0,
+				pauseStartedAtMs: 2500,
+			}),
+		).toBe(1500);
+		expect(
+			computeCursorLeadInMs({
+				primaryStartedAtMs: 1000,
+				cursorStartedAtMs: 1300,
+				pausedAccumMs: 0,
+				pauseStartedAtMs: null,
+			}),
+		).toBe(300);
+	});
+
+	it("never returns a negative or invalid value", () => {
+		expect(
+			computeCursorLeadInMs({
+				primaryStartedAtMs: 5000,
+				cursorStartedAtMs: 4000,
+				pausedAccumMs: 0,
+				pauseStartedAtMs: null,
+			}),
+		).toBe(0);
+		expect(
+			computeCursorLeadInMs({
+				primaryStartedAtMs: Number.NaN,
+				cursorStartedAtMs: 4000,
+				pausedAccumMs: 0,
+				pauseStartedAtMs: null,
+			}),
+		).toBe(0);
 	});
 });

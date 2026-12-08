@@ -191,3 +191,29 @@ export function buildMonitorLayoutSidecar(
 			})),
 	};
 }
+
+/**
+ * How far the video runs ahead of the cursor clock when that clock starts.
+ *
+ * Recordly starts the native capture first (often pausing it straight away for the countdown) and
+ * only starts the cursor clock afterwards, so the video already holds some footage that the
+ * cursor timeline knows nothing about. Adding this value to every cursor timestamp lines the two
+ * up. Paused time is not part of the video, so it is subtracted.
+ */
+export function computeCursorLeadInMs(options: {
+	primaryStartedAtMs: number;
+	cursorStartedAtMs: number;
+	pausedAccumMs: number;
+	pauseStartedAtMs: number | null;
+}): number {
+	const runningPause =
+		options.pauseStartedAtMs === null
+			? 0
+			: Math.max(0, options.cursorStartedAtMs - options.pauseStartedAtMs);
+	const lead =
+		options.cursorStartedAtMs -
+		options.primaryStartedAtMs -
+		options.pausedAccumMs -
+		runningPause;
+	return Number.isFinite(lead) ? Math.max(0, lead) : 0;
+}
