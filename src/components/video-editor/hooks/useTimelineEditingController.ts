@@ -18,6 +18,7 @@ import { useCursorTelemetry } from "./useCursorTelemetry";
 import { useEditorGlobalInteractions } from "./useEditorGlobalInteractions";
 import { useEditorPlaybackControls } from "./useEditorPlaybackControls";
 import { useFreshRecordingAutoZoom } from "./useFreshRecordingAutoZoom";
+import { useMonitorFollowZoom } from "./useMonitorFollowZoom";
 import { useTimelineProjection } from "./useTimelineProjection";
 import { useZoomRegionCommands } from "./useZoomRegionCommands";
 
@@ -154,7 +155,21 @@ export function useTimelineEditingController(input: Input) {
 			timeline.setSelectedCaptionId,
 		],
 	);
+	const monitorFollow = useMonitorFollowZoom({
+		videoPath: input.videoPath,
+		videoSourcePath: input.videoSourcePath,
+		loading: input.loading,
+		isPreviewReady: input.isPreviewReady,
+		duration: input.duration,
+		normalizedCursorTelemetry: cursor.normalizedCursorTelemetry,
+		zoomRegions: timeline.zoomRegions,
+		setZoomRegions: timeline.setZoomRegions,
+		nextZoomIdRef: input.nextZoomIdRef,
+		autoSuggestedVideoPathRef: input.autoSuggestedVideoPathRef,
+		pendingFreshRecordingAutoZoomPathRef: input.pendingFreshRecordingAutoZoomPathRef,
+	});
 	const freshZoom = useFreshRecordingAutoZoom({
+		suppressAutoZoom: monitorFollow.suppressAutoZoom,
 		appPlatform: input.appPlatform,
 		videoPath: input.videoPath,
 		loading: input.loading,

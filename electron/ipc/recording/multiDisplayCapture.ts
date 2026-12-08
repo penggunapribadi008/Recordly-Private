@@ -274,6 +274,8 @@ export type MultiDisplayFinishResult = {
 	stitched: boolean;
 	/** Desktop rect covered by the video. Only set when `stitched` is true. */
 	coveredRect: PixelRect | null;
+	/** Every monitor shown in the stitched video (desktop pixels). Empty unless stitched. */
+	monitorRects: PixelRect[];
 	/** Rect of the primary monitor alone (used to remap cursor data if stitching failed). */
 	primaryRect: PixelRect | null;
 	/** Rect the cursor telemetry was recorded against (null if the session was never active). */
@@ -291,7 +293,13 @@ export async function finishMultiDisplayCapture(
 	const current = session;
 	if (!current || current.secondaries.length === 0) {
 		abortMultiDisplayCapture();
-		return { stitched: false, coveredRect: null, primaryRect: null, recordedAgainstRect: null };
+		return {
+			stitched: false,
+			coveredRect: null,
+			monitorRects: [],
+			primaryRect: null,
+			recordedAgainstRect: null,
+		};
 	}
 
 	const primaryRect = current.primaryRect;
@@ -302,6 +310,7 @@ export async function finishMultiDisplayCapture(
 	const failure: MultiDisplayFinishResult = {
 		stitched: false,
 		coveredRect: null,
+		monitorRects: [],
 		primaryRect,
 		recordedAgainstRect,
 	};
@@ -342,7 +351,13 @@ export async function finishMultiDisplayCapture(
 		await moveFileWithOverwrite(stitchedPath, primaryVideoPath);
 
 		const covered = unionRect(inputs.map((input) => input.rect));
-		return { stitched: true, coveredRect: covered, primaryRect, recordedAgainstRect };
+		return {
+			stitched: true,
+			coveredRect: covered,
+			monitorRects: inputs.map((input) => input.rect),
+			primaryRect,
+			recordedAgainstRect,
+		};
 	} catch (error) {
 		console.error("[multi-display] Could not stitch monitors, keeping the primary monitor only:", error);
 		await removeQuietly(stitchedPath);

@@ -81,7 +81,11 @@ import {
 	pauseMultiDisplayCapture,
 	resumeMultiDisplayCapture,
 } from "../recording/multiDisplayCapture";
-import { remapNormalizedPoint } from "../recording/multiDisplayLayout";
+import {
+	buildMonitorLayoutSidecar,
+	getMonitorLayoutPath,
+	remapNormalizedPoint,
+} from "../recording/multiDisplayLayout";
 import { resolveRecordedVideoStoragePath } from "../recording/storagePath";
 import {
 	attachWindowsCaptureLifecycle,
@@ -1025,6 +1029,23 @@ export function registerRecordingHandlers(
 
 					// "Record all monitors": merge the extra monitor videos into the primary file.
 					const multiDisplayResult = await finishMultiDisplayCapture(finalVideoPath);
+					if (multiDisplayResult.stitched && multiDisplayResult.coveredRect) {
+						// Tells the editor where each monitor sits inside the wide video.
+						try {
+							await fs.writeFile(
+								getMonitorLayoutPath(finalVideoPath),
+								JSON.stringify(
+									buildMonitorLayoutSidecar(
+										multiDisplayResult.monitorRects,
+										multiDisplayResult.coveredRect,
+									),
+								),
+								"utf-8",
+							);
+						} catch (error) {
+							console.warn("Failed to write monitor layout:", error);
+						}
+					}
 
 					setWindowsCaptureProcess(null);
 					setWindowsNativeCaptureActive(false);
@@ -1962,6 +1983,35 @@ export function registerRecordingHandlers(
 		resumeCursorCapture(normalizeRendererTimestampMs(resumedAtMs));
 		sampleCursorPoint();
 		return { success: true };
+	});
+
+	ipcMain.handle("get-monitor-layout", async (_, videoPath?: string) => {
+		const targetVideoPath = normalizeVideoSourcePath(videoPath ?? currentVideoPath);
+		if (!targetVideoPath) {
+			return { success: true, layout: null };
+		}
+		try {
+			const content = await fs.readFile(getMonitorLayoutPath(targetVideoPath), "utf-8");
+			const parsed = parseJsonWithByteOrderMark<{
+				version?: number;
+				monitors?: Array<{ x: number; y: number; width: number; height: number }>;
+			}>(content);
+			const monitors = (Array.isArray(parsed?.monitors) ? parsed.monitors : []).filter(
+				(monitor) =>
+					[monitor?.x, monitor?.y, monitor?.width, monitor?.height].every(
+						(value) => typeof value === "number" && Number.isFinite(value),
+					) &&
+					monitor.width > 0 &&
+					monitor.height > 0,
+			);
+			return {
+				success: true,
+				layout: monitors.length >= 2 ? { version: 1 as const, monitors } : null,
+			};
+		} catch {
+			// Missing file = ordinary single-monitor recording.
+			return { success: true, layout: null };
+		}
 	});
 
 	ipcMain.handle("get-cursor-telemetry", async (_, videoPath?: string) => {

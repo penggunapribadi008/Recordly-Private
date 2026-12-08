@@ -7,6 +7,16 @@ export interface ZoomFocus {
 
 export type ZoomMode = "auto" | "manual";
 
+/**
+ * Marks a zoom region as one stop of the "follow the active monitor" camera used for
+ * multi-monitor recordings. The camera shows `focus` at `scale` while the region lasts and
+ * glides to the next such region with a bell-shaped speed curve over `transitionMs`.
+ */
+export interface MonitorFollowSettings {
+	scale: number;
+	transitionMs: number;
+}
+
 export interface ZoomRegion {
 	id: string;
 	startMs: number;
@@ -14,6 +24,7 @@ export interface ZoomRegion {
 	depth: ZoomDepth;
 	focus: ZoomFocus;
 	mode?: ZoomMode;
+	monitorFollow?: MonitorFollowSettings;
 }
 
 export interface CursorTelemetryPoint {

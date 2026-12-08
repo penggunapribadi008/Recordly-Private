@@ -144,7 +144,12 @@ export function useZoomRegionCommands({
 			setZoomRegions((current) =>
 				current.map((region) =>
 					region.id === selectedZoomId
-						? { ...region, depth, focus: clampFocusToDepth(region.focus, depth) }
+						? {
+								...region,
+								depth,
+								monitorFollow: undefined,
+								focus: clampFocusToDepth(region.focus, depth),
+							}
 						: region,
 				),
 			);

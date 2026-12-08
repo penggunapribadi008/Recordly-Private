@@ -621,6 +621,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSystemCursorAssets: () => {
 		return ipcRenderer.invoke("get-system-cursor-assets");
 	},
+	getMonitorLayout: (videoPath?: string) => {
+		return ipcRenderer.invoke("get-monitor-layout", videoPath);
+	},
 	getMultiDisplayRecording: () => {
 		return ipcRenderer.invoke("get-multi-display-recording");
 	},

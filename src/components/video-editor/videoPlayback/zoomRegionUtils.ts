@@ -7,6 +7,7 @@ import {
 } from "./constants";
 import { clampFocusToScale } from "./focusUtils";
 import { clamp01, easeOutZoom } from "./mathUtils";
+import { computeMonitorFollowCamera } from "./monitorFollowCamera";
 
 const CHAINED_ZOOM_PAN_GAP_MS = 1350;
 const CONNECTED_ZOOM_PAN_DURATION_MS = 1000;
@@ -194,6 +195,17 @@ export function findDominantRegion(
 	blendedScale: number | null;
 	transition: ConnectedPanTransition | null;
 } {
+	// Multi-monitor recordings: a dedicated camera path replaces the ordinary zoom regions.
+	const monitorCamera = computeMonitorFollowCamera(regions, timeMs);
+	if (monitorCamera) {
+		return {
+			region: monitorCamera.region,
+			strength: 1,
+			blendedScale: monitorCamera.scale,
+			transition: null,
+		};
+	}
+
 	const connectedPairs = options.connectZooms ? getConnectedRegionPairs(regions) : [];
 
 	if (options.connectZooms) {

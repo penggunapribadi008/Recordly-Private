@@ -143,3 +143,33 @@ export function remapNormalizedPoint(
 		cy: clamp((y - to.y) / Math.max(1, to.height)),
 	};
 }
+
+/** Sidecar saved next to a stitched recording so the editor knows where each monitor sits. */
+export type MonitorLayoutSidecar = {
+	version: 1;
+	/** Monitors in left-to-right order, as 0..1 fractions of the stitched video. */
+	monitors: Array<{ x: number; y: number; width: number; height: number }>;
+};
+
+export function getMonitorLayoutPath(videoPath: string): string {
+	return `${videoPath}.monitors.json`;
+}
+
+export function buildMonitorLayoutSidecar(
+	monitors: PixelRect[],
+	covered: PixelRect,
+): MonitorLayoutSidecar {
+	const canvas = getStitchCanvasSize([covered]);
+	const round = (value: number) => Math.round(value * 10000) / 10000;
+	return {
+		version: 1,
+		monitors: [...monitors]
+			.sort((a, b) => a.x - b.x)
+			.map((rect) => ({
+				x: round((rect.x - covered.x) / canvas.width),
+				y: round((rect.y - covered.y) / canvas.height),
+				width: round(rect.width / canvas.width),
+				height: round(rect.height / canvas.height),
+			})),
+	};
+}

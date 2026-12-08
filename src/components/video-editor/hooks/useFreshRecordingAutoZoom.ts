@@ -26,6 +26,8 @@ interface UseFreshRecordingAutoZoomParams {
 	pendingFreshRecordingAutoZoomPathRef: MutableRefObject<string | null>;
 	pendingFreshRecordingAutoSuggestTimeoutRef: MutableRefObject<number | null>;
 	pendingFreshRecordingAutoSuggestTelemetryCountRef: MutableRefObject<number>;
+	/** Another feature (multi-monitor camera) is about to fill the zoom track itself. */
+	suppressAutoZoom?: boolean;
 }
 
 export function useFreshRecordingAutoZoom({
@@ -44,6 +46,7 @@ export function useFreshRecordingAutoZoom({
 	pendingFreshRecordingAutoZoomPathRef,
 	pendingFreshRecordingAutoSuggestTimeoutRef,
 	pendingFreshRecordingAutoSuggestTelemetryCountRef,
+	suppressAutoZoom = false,
 }: UseFreshRecordingAutoZoomParams) {
 	const handleAutoSuggestZoomsConsumed = useCallback(() => {
 		setAutoSuggestZoomsTrigger(0);
@@ -51,6 +54,7 @@ export function useFreshRecordingAutoZoom({
 
 	useEffect(() => {
 		if (!appPlatform) return;
+		if (suppressAutoZoom) return;
 
 		if (
 			videoPath &&
@@ -124,6 +128,7 @@ export function useFreshRecordingAutoZoom({
 		pendingFreshRecordingAutoSuggestTimeoutRef,
 		pendingFreshRecordingAutoZoomPathRef,
 		setAutoSuggestZoomsTrigger,
+		suppressAutoZoom,
 		videoPlaybackRef,
 	]);
 

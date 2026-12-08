@@ -493,6 +493,15 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 							region.mode === "auto" || region.mode === "manual"
 								? region.mode
 								: undefined,
+						monitorFollow:
+							isFiniteNumber(region.monitorFollow?.scale) &&
+							region.monitorFollow.scale > 1 &&
+							isFiniteNumber(region.monitorFollow?.transitionMs)
+								? {
+										scale: clamp(region.monitorFollow.scale, 1.05, 8),
+										transitionMs: clamp(region.monitorFollow.transitionMs, 100, 5000),
+									}
+								: undefined,
 					};
 				})
 		: [];

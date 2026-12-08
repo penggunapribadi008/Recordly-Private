@@ -601,6 +601,13 @@ interface Window {
 			cursors: Record<string, SystemCursorAsset>;
 			error?: string;
 		}>;
+		getMonitorLayout: (videoPath?: string) => Promise<{
+			success: boolean;
+			layout: {
+				version: 1;
+				monitors: Array<{ x: number; y: number; width: number; height: number }>;
+			} | null;
+		}>;
 		getMultiDisplayRecording: () => Promise<{
 			supported: boolean;
 			monitorCount: number;
