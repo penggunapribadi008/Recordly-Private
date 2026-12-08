@@ -5,8 +5,10 @@ import {
 	bellSpeed,
 	computeMonitorFollowCamera,
 	getMonitorFillScale,
+	getMonitorFollowCursorDivisor,
 	getMonitorFollowGlides,
 	makeMonitorGeometry,
+	withMonitorCursorScale,
 } from "./monitorFollowCamera";
 
 function stop(id: string, startMs: number, endMs: number, cx: number, transitionMs = 1000): ZoomRegion {
@@ -106,5 +108,21 @@ describe("fitting one monitor to the frame", () => {
 		expect(camera?.scale).toBeCloseTo((1600 * 2 * 1.004) / 1472, 6);
 		expect(makeMonitorGeometry({ width: 0, height: 900 }, { width: 10, height: 10 })).toBeUndefined();
 		expect(makeMonitorGeometry(null, { width: 10, height: 10 })).toBeUndefined();
+	});
+});
+
+describe("cursor size on the multi-monitor camera", () => {
+	it("is sized relative to one monitor instead of the whole wide video", () => {
+		expect(getMonitorFollowCursorDivisor(regions, 1000)).toBe(2);
+		const viewport = { x: 0, y: 0, width: 1472, height: 414 };
+		expect(withMonitorCursorScale(viewport, regions, 1000).sizeReferenceWidth).toBe(736);
+	});
+
+	it("leaves ordinary recordings untouched", () => {
+		const plain: ZoomRegion = { id: "z", startMs: 0, endMs: 1000, depth: 2, focus: { cx: 0.5, cy: 0.5 } };
+		const viewport = { x: 0, y: 0, width: 1472, height: 414 };
+		expect(getMonitorFollowCursorDivisor([plain], 500)).toBe(1);
+		expect(getMonitorFollowCursorDivisor(undefined, 500)).toBe(1);
+		expect(withMonitorCursorScale(viewport, [plain], 500)).toBe(viewport);
 	});
 });

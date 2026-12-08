@@ -156,3 +156,30 @@ export function computeMonitorFollowCamera(
 
 	return { region: { ...stop.region, focus, mode: "manual" }, scale };
 }
+
+/**
+ * How many monitors wide the video is while the monitor camera is active (1 otherwise). The
+ * cursor is sized relative to ONE monitor, not to the whole wide video, so it keeps the size
+ * it has in an ordinary recording instead of being enlarged by the camera.
+ */
+export function getMonitorFollowCursorDivisor(
+	regions: ZoomRegion[] | undefined,
+	timeMs: number,
+): number {
+	const stops = (regions ?? [])
+		.filter((region) => region.monitorFollow)
+		.sort((a, b) => a.startMs - b.startMs);
+	if (stops.length === 0) return 1;
+	const stop = stops.find((region) => timeMs < region.endMs) ?? stops[stops.length - 1];
+	return Math.max(1, stop.monitorFollow?.scale ?? 1);
+}
+
+/** Returns the viewport with `sizeReferenceWidth` set when the monitor camera is active. */
+export function withMonitorCursorScale<T extends { width: number }>(
+	viewport: T,
+	regions: ZoomRegion[] | undefined,
+	timeMs: number,
+): T & { sizeReferenceWidth?: number } {
+	const divisor = getMonitorFollowCursorDivisor(regions, timeMs);
+	return divisor > 1 ? { ...viewport, sizeReferenceWidth: viewport.width / divisor } : viewport;
+}

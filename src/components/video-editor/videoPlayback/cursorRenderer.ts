@@ -1360,7 +1360,10 @@ export class PixiCursorOverlay {
 
 		const h =
 			this.config.dotRadius *
-			getCursorViewportScale(viewport.width, this.config.minViewportScale);
+			getCursorViewportScale(
+				viewport.sizeReferenceWidth ?? viewport.width,
+				this.config.minViewportScale,
+			);
 		const { cursorType, clickSample, clickBounceProgress, clickProgress } =
 			getCursorVisualState(
 				samples,
@@ -1655,7 +1658,9 @@ export function drawCursorOnCanvas(
 
 	const px = viewport.x + smoothedState.x * viewport.width;
 	const py = viewport.y + smoothedState.y * viewport.height;
-	const h = config.dotRadius * getCursorViewportScale(viewport.width, config.minViewportScale);
+	const h =
+		config.dotRadius *
+		getCursorViewportScale(viewport.sizeReferenceWidth ?? viewport.width, config.minViewportScale);
 	const { cursorType, clickSample, clickBounceProgress, clickProgress } = getCursorVisualState(
 		samples,
 		timeMs,

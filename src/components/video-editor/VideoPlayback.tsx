@@ -117,7 +117,7 @@ import {
 	isWebcamMediaSynchronized,
 	shouldSeekWebcamMedia,
 } from "./videoPlayback/webcamSync";
-import { makeMonitorGeometry } from "./videoPlayback/monitorFollowCamera";
+import { makeMonitorGeometry, withMonitorCursorScale } from "./videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "./videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
@@ -2195,7 +2195,8 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					cursorOverlay.update(
 						cursorTelemetryRef.current,
 						timeMs,
-						baseMaskRef.current,
+						baseMaskRef.current &&
+							withMonitorCursorScale(baseMaskRef.current, zoomRegionsRef.current, timeMs),
 						showCursorRef.current,
 						!isPlayingRef.current || isSeekingRef.current,
 					);

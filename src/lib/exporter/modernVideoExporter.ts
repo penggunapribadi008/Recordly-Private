@@ -37,7 +37,10 @@ import {
 	stepSpringValue,
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { getCursorStyleSizeMultiplier } from "@/components/video-editor/videoPlayback/uploadedCursorAssets";
-import { makeMonitorGeometry } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
+import {
+	getMonitorFollowCursorDivisor,
+	makeMonitorGeometry,
+} from "@/components/video-editor/videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import { computeZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import {
@@ -2496,7 +2499,9 @@ export class ModernVideoExporter {
 				webcamMirror: webcamOverlay?.mirror,
 				webcamTimeOffsetMs: webcamOverlay?.timeOffsetMs,
 				cursorTelemetry,
-				cursorSize: this.getNativeStaticLayoutCursorSize(contentWidth),
+				cursorSize: this.getNativeStaticLayoutCursorSize(
+					contentWidth / getMonitorFollowCursorDivisor(this.config.zoomRegions, 0),
+				),
 				cursorAtlasPngDataUrl: cursorAtlas?.dataUrl ?? null,
 				cursorAtlasEntries: cursorAtlas?.entries,
 				zoomTelemetry,

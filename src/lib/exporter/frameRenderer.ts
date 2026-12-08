@@ -46,7 +46,10 @@ import {
 	stepSpringValue,
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { getWebcamMediaTargetTimeSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
-import { makeMonitorGeometry } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
+import {
+	makeMonitorGeometry,
+	withMonitorCursorScale,
+} from "@/components/video-editor/videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
@@ -1514,7 +1517,7 @@ export class FrameRenderer {
 			this.cursorOverlay.update(
 				this.config.cursorTelemetry ?? [],
 				cursorTimeMs,
-				layoutCache.maskRect,
+				withMonitorCursorScale(layoutCache.maskRect, this.config.zoomRegions, timeMs),
 				this.config.showCursor ?? true,
 				false,
 			);
@@ -1808,7 +1811,7 @@ export class FrameRenderer {
 			this.cursorOverlay.update(
 				this.config.cursorTelemetry ?? [],
 				cursorTimeMs,
-				layoutCache.maskRect,
+				withMonitorCursorScale(layoutCache.maskRect, this.config.zoomRegions, timeMs),
 				this.config.showCursor ?? true,
 				false,
 			);

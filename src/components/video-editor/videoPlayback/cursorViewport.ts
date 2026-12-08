@@ -10,6 +10,8 @@ export interface CursorViewportRect {
 	renderWidth?: number;
 	renderHeight?: number;
 	sourceCrop?: CropRegion;
+	/** Width the cursor size is derived from, when that is not the viewport width itself. */
+	sizeReferenceWidth?: number;
 }
 
 export interface ProjectedCursorPosition {
