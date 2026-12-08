@@ -8,16 +8,31 @@ import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import type { WinMonitorHandle } from "../monitorResolver";
 import { getScreen, moveFileWithOverwrite } from "../utils";
 import {
+	buildAxisExpression,
+	buildCameraPlan,
+	type CameraSample,
+	remapCursorToCamera,
+} from "./monitorCameraPlan";
+import {
 	buildStitchFfmpegArgs,
+	getStitchCanvasSize,
 	type PixelRect,
+	type StitchCrop,
 	type StitchInput,
 	unionRect,
 } from "./multiDisplayLayout";
 import { setMultiDisplayUnionRect } from "./multiDisplayState";
 
 export const RECORD_ALL_DISPLAYS_SETTING_KEY = "recordAllDisplays";
-/** Opt-in: auto-create the "camera follows the active monitor" zoom regions after recording. */
+/**
+ * Opt-in: instead of one wide video with both monitors, the result shows ONE monitor at a time
+ * (native size, no zoom) and switches to the other one when the cursor moves there.
+ */
 export const MONITOR_FOLLOW_CAMERA_SETTING_KEY = "monitorFollowCamera";
+
+export function isMonitorFollowCameraEnabled(): boolean {
+	return readAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY) === true;
+}
 
 const START_TIMEOUT_MS = 12_000;
 const STOP_TIMEOUT_MS = 45_000;
@@ -282,6 +297,10 @@ export type MultiDisplayFinishResult = {
 	primaryRect: PixelRect | null;
 	/** Rect the cursor telemetry was recorded against (null if the session was never active). */
 	recordedAgainstRect: PixelRect | null;
+	/** Set when the video was cropped to one monitor at a time; maps cursor data to that view. */
+	camera: {
+		remap: (timeMs: number, cx: number, cy: number) => { cx: number; cy: number };
+	} | null;
 };
 
 /**
@@ -291,6 +310,7 @@ export type MultiDisplayFinishResult = {
 export async function finishMultiDisplayCapture(
 	primaryVideoPath: string,
 	fps = 60,
+	follow?: { getSamples: () => CameraSample[] },
 ): Promise<MultiDisplayFinishResult> {
 	const current = session;
 	if (!current || current.secondaries.length === 0) {
@@ -301,6 +321,7 @@ export async function finishMultiDisplayCapture(
 			monitorRects: [],
 			primaryRect: null,
 			recordedAgainstRect: null,
+			camera: null,
 		};
 	}
 
@@ -315,6 +336,7 @@ export async function finishMultiDisplayCapture(
 		monitorRects: [],
 		primaryRect,
 		recordedAgainstRect,
+		camera: null,
 	};
 
 	const outputs = await Promise.all(current.secondaries.map(stopSecondary));
@@ -349,16 +371,45 @@ export async function finishMultiDisplayCapture(
 			throw new Error("No extra monitor recording was produced");
 		}
 
-		await runFfmpeg(buildStitchFfmpegArgs(inputs, stitchedPath, fps));
+		const covered = unionRect(inputs.map((input) => input.rect));
+
+		// Single-monitor view: crop the stitched canvas to one monitor that follows the cursor.
+		let crop: StitchCrop | undefined;
+		let camera: MultiDisplayFinishResult["camera"] = null;
+		if (follow) {
+			const canvas = getStitchCanvasSize([covered]);
+			const plan = buildCameraPlan({
+				monitors: inputs.map((input) => ({
+					x: input.rect.x - covered.x,
+					y: input.rect.y - covered.y,
+					width: input.rect.width,
+					height: input.rect.height,
+				})),
+				canvasWidth: canvas.width,
+				canvasHeight: canvas.height,
+				samples: follow.getSamples(),
+			});
+			if (plan) {
+				crop = {
+					width: plan.windowWidth,
+					height: plan.windowHeight,
+					xExpr: buildAxisExpression(plan, "x"),
+					yExpr: buildAxisExpression(plan, "y"),
+				};
+				camera = { remap: (timeMs, cx, cy) => remapCursorToCamera(plan, timeMs, cx, cy) };
+			}
+		}
+
+		await runFfmpeg(buildStitchFfmpegArgs(inputs, stitchedPath, fps, crop));
 		await moveFileWithOverwrite(stitchedPath, primaryVideoPath);
 
-		const covered = unionRect(inputs.map((input) => input.rect));
 		return {
 			stitched: true,
 			coveredRect: covered,
 			monitorRects: inputs.map((input) => input.rect),
 			primaryRect,
 			recordedAgainstRect,
+			camera,
 		};
 	} catch (error) {
 		console.error("[multi-display] Could not stitch monitors, keeping the primary monitor only:", error);

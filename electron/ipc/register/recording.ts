@@ -78,14 +78,11 @@ import {
 	abortMultiDisplayCapture,
 	beginMultiDisplayCapture,
 	finishMultiDisplayCapture,
+	isMonitorFollowCameraEnabled,
 	pauseMultiDisplayCapture,
 	resumeMultiDisplayCapture,
 } from "../recording/multiDisplayCapture";
-import {
-	buildMonitorLayoutSidecar,
-	getMonitorLayoutPath,
-	remapNormalizedPoint,
-} from "../recording/multiDisplayLayout";
+import { getMonitorLayoutPath, remapNormalizedPoint } from "../recording/multiDisplayLayout";
 import { resolveRecordedVideoStoragePath } from "../recording/storagePath";
 import {
 	attachWindowsCaptureLifecycle,
@@ -134,6 +131,7 @@ import {
 	setNativeCaptureSystemAudioPath,
 	setNativeCaptureTargetPath,
 	setNativeScreenRecordingActive,
+	activeCursorSamples,
 	pendingCursorSamples,
 	setPendingCursorSamples,
 	setWindowsCaptureOutputBuffer,
@@ -1028,24 +1026,18 @@ export function registerRecordingHandlers(
 					const validation = await validateRecordedVideo(finalVideoPath);
 
 					// "Record all monitors": merge the extra monitor videos into the primary file.
-					const multiDisplayResult = await finishMultiDisplayCapture(finalVideoPath);
-					if (multiDisplayResult.stitched && multiDisplayResult.coveredRect) {
-						// Tells the editor where each monitor sits inside the wide video.
-						try {
-							await fs.writeFile(
-								getMonitorLayoutPath(finalVideoPath),
-								JSON.stringify(
-									buildMonitorLayoutSidecar(
-										multiDisplayResult.monitorRects,
-										multiDisplayResult.coveredRect,
-									),
-								),
-								"utf-8",
-							);
-						} catch (error) {
-							console.warn("Failed to write monitor layout:", error);
-						}
-					}
+					const multiDisplayResult = await finishMultiDisplayCapture(
+						finalVideoPath,
+						60,
+						isMonitorFollowCameraEnabled()
+							? {
+									getSamples: () =>
+										[...pendingCursorSamples, ...activeCursorSamples].map(
+											(sample) => ({ timeMs: sample.timeMs, cx: sample.cx }),
+										),
+								}
+							: undefined,
+					);
 
 					setWindowsCaptureProcess(null);
 					setWindowsNativeCaptureActive(false);
@@ -1079,6 +1071,17 @@ export function registerRecordingHandlers(
 
 					// Persist cursor telemetry before returning so the editor can find it immediately
 					snapshotCursorTelemetryForPersistence();
+					const monitorCamera = multiDisplayResult.camera;
+					if (monitorCamera) {
+						// The video now shows one monitor at a time: express every cursor sample
+						// (recorded against the whole desktop) relative to what was on screen.
+						setPendingCursorSamples(
+							pendingCursorSamples.map((sample) => ({
+								...sample,
+								...monitorCamera.remap(sample.timeMs, sample.cx, sample.cy),
+							})),
+						);
+					}
 					if (
 						!multiDisplayResult.stitched &&
 						multiDisplayResult.recordedAgainstRect &&

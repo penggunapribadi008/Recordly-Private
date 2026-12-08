@@ -166,10 +166,15 @@ export function MorePopover({
 							color: "var(--launch-text-muted)",
 						}}
 					>
-						{t(
-							"recording.allMonitorsHint",
-							"Applies to the next screen recording. Joined into one wide video.",
-						)}
+						{multiDisplay.enabled && multiDisplay.followCamera
+							? t(
+									"recording.singleMonitorHint",
+									"Next recording: one monitor at a time, switching with your cursor. No zoom.",
+								)
+							: t(
+									"recording.allMonitorsHint",
+									"Applies to the next screen recording. Both monitors side by side in one wide video.",
+								)}
 					</div>
 					{multiDisplay.enabled && (
 						<DropdownItem
@@ -180,8 +185,8 @@ export function MorePopover({
 							}}
 						>
 							{multiDisplay.followCamera
-								? t("recording.followCameraOn", "Auto camera on active monitor: on")
-								: t("recording.followCameraOff", "Auto camera on active monitor: off")}
+								? t("recording.followCameraOn", "One monitor at a time: on")
+								: t("recording.followCameraOff", "One monitor at a time: off")}
 						</DropdownItem>
 					)}
 				</>

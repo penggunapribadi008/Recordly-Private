@@ -59,7 +59,14 @@ function seconds(ms: number): string {
  * canvas; every other monitor is overlaid at its desktop position. A monitor that started a
  * little later holds its first frame until it begins.
  */
-export function buildStitchFilterComplex(inputs: StitchInput[], fps: number): string {
+/** Optional last step: crop the stitched canvas to a window that moves over time (ffmpeg exprs). */
+export type StitchCrop = { width: number; height: number; xExpr: string; yExpr: string };
+
+export function buildStitchFilterComplex(
+	inputs: StitchInput[],
+	fps: number,
+	crop?: StitchCrop,
+): string {
 	if (inputs.length < 2) {
 		throw new Error("Stitching needs at least two monitor recordings");
 	}
@@ -94,7 +101,17 @@ export function buildStitchFilterComplex(inputs: StitchInput[], fps: number): st
 		);
 	}
 
-	parts.push(`[c${inputs.length - 1}]format=yuv420p[vout]`);
+	const last = `[c${inputs.length - 1}]`;
+	if (crop) {
+		const maxX = Math.max(0, canvas.width - crop.width);
+		const maxY = Math.max(0, canvas.height - crop.height);
+		parts.push(
+			`${last}crop=w=${crop.width}:h=${crop.height}:` +
+				`x='clip(${crop.xExpr},0,${maxX})':y='clip(${crop.yExpr},0,${maxY})',format=yuv420p[vout]`,
+		);
+	} else {
+		parts.push(`${last}format=yuv420p[vout]`);
+	}
 	return parts.join(";");
 }
 
@@ -102,6 +119,7 @@ export function buildStitchFfmpegArgs(
 	inputs: StitchInput[],
 	outputPath: string,
 	fps: number,
+	crop?: StitchCrop,
 ): string[] {
 	const args = ["-y", "-hide_banner", "-loglevel", "error", "-nostats"];
 	for (const input of inputs) {
@@ -109,7 +127,7 @@ export function buildStitchFfmpegArgs(
 	}
 	args.push(
 		"-filter_complex",
-		buildStitchFilterComplex(inputs, fps),
+		buildStitchFilterComplex(inputs, fps, crop),
 		"-map",
 		"[vout]",
 		"-an",
