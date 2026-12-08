@@ -6,6 +6,7 @@ import {
 	makeEven,
 	normalizePointToRect,
 	remapNormalizedPoint,
+	resolveCursorLeadInMs,
 	unionRect,
 } from "./multiDisplayLayout";
 
@@ -117,5 +118,33 @@ describe("computeCursorLeadInMs", () => {
 				pauseStartedAtMs: null,
 			}),
 		).toBe(0);
+	});
+});
+
+describe("resolveCursorLeadInMs", () => {
+	it("prefers the direct measurement over the estimate", () => {
+		expect(resolveCursorLeadInMs({ measuredMs: 900, estimatedMs: 1500 })).toEqual({
+			leadInMs: 900,
+			source: "measured",
+		});
+	});
+
+	it("falls back to the estimate when the measurement is missing or absurd", () => {
+		expect(resolveCursorLeadInMs({ measuredMs: null, estimatedMs: 1500 })).toEqual({
+			leadInMs: 1500,
+			source: "estimated",
+		});
+		expect(resolveCursorLeadInMs({ measuredMs: 90_000, estimatedMs: 1200 }).source).toBe("estimated");
+		expect(resolveCursorLeadInMs({ measuredMs: Number.NaN, estimatedMs: null })).toEqual({
+			leadInMs: 0,
+			source: "none",
+		});
+	});
+
+	it("treats a slightly negative measurement as no lead-in", () => {
+		expect(resolveCursorLeadInMs({ measuredMs: -120, estimatedMs: 1500 })).toEqual({
+			leadInMs: 0,
+			source: "measured",
+		});
 	});
 });

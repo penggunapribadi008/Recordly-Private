@@ -217,3 +217,23 @@ export function computeCursorLeadInMs(options: {
 		runningPause;
 	return Number.isFinite(lead) ? Math.max(0, lead) : 0;
 }
+
+/**
+ * Picks the cursor lead-in. The direct measurement (video length minus how long the cursor clock
+ * has been running when recording stops) does not depend on how start/pause happened, so it wins
+ * whenever it is plausible; the estimate from start/pause bookkeeping is the fallback.
+ */
+export function resolveCursorLeadInMs(options: {
+	measuredMs: number | null;
+	estimatedMs: number | null;
+}): { leadInMs: number; source: "measured" | "estimated" | "none" } {
+	const plausible = (value: number | null): value is number =>
+		value !== null && Number.isFinite(value) && value >= -500 && value <= 30_000;
+	if (plausible(options.measuredMs)) {
+		return { leadInMs: Math.max(0, options.measuredMs), source: "measured" };
+	}
+	if (plausible(options.estimatedMs)) {
+		return { leadInMs: Math.max(0, options.estimatedMs), source: "estimated" };
+	}
+	return { leadInMs: 0, source: "none" };
+}

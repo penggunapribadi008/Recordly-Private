@@ -17,6 +17,7 @@ import {
 	buildStitchFfmpegArgs,
 	computeCursorLeadInMs,
 	getStitchCanvasSize,
+	resolveCursorLeadInMs,
 	type PixelRect,
 	type StitchCrop,
 	type StitchInput,
@@ -330,6 +331,10 @@ export type MultiDisplayFinishResult = {
 	} | null;
 	/** Add this to every cursor timestamp so it lines up with the video (0 if not measured). */
 	cursorLeadInMs: number;
+	/** Where `cursorLeadInMs` came from, and both candidates (for diagnostics). */
+	cursorLeadInSource: "measured" | "estimated" | "none";
+	cursorLeadInMeasuredMs: number | null;
+	cursorLeadInEstimatedMs: number | null;
 };
 
 /**
@@ -340,6 +345,7 @@ export async function finishMultiDisplayCapture(
 	primaryVideoPath: string,
 	fps = 60,
 	follow?: { getSamples: () => CameraSample[] },
+	timing?: { videoDurationMs: number; cursorElapsedAtStopMs: number },
 ): Promise<MultiDisplayFinishResult> {
 	const current = session;
 	if (!current || current.secondaries.length === 0) {
@@ -352,8 +358,23 @@ export async function finishMultiDisplayCapture(
 			recordedAgainstRect: null,
 			camera: null,
 			cursorLeadInMs: 0,
+			cursorLeadInSource: "none",
+			cursorLeadInMeasuredMs: null,
+			cursorLeadInEstimatedMs: null,
 		};
 	}
+
+	// Video length minus the time the cursor clock had been running at the moment of stopping =
+	// footage that exists in the video but not on the cursor timeline.
+	const measuredMs = timing
+		? timing.videoDurationMs - timing.cursorElapsedAtStopMs
+		: null;
+	const resolvedLeadIn = resolveCursorLeadInMs({
+		measuredMs,
+		estimatedMs: current.cursorLeadInMs,
+	});
+	const estimatedMs = current.cursorLeadInMs;
+	current.cursorLeadInMs = resolvedLeadIn.leadInMs;
 
 	const primaryRect = current.primaryRect;
 	const recordedAgainstRect = unionRect([
@@ -368,6 +389,9 @@ export async function finishMultiDisplayCapture(
 		recordedAgainstRect,
 		camera: null,
 		cursorLeadInMs: current.cursorLeadInMs ?? 0,
+		cursorLeadInSource: resolvedLeadIn.source,
+		cursorLeadInMeasuredMs: measuredMs,
+		cursorLeadInEstimatedMs: estimatedMs,
 	};
 
 	const outputs = await Promise.all(current.secondaries.map(stopSecondary));
@@ -448,6 +472,9 @@ export async function finishMultiDisplayCapture(
 			recordedAgainstRect,
 			camera,
 			cursorLeadInMs: current.cursorLeadInMs ?? 0,
+			cursorLeadInSource: resolvedLeadIn.source,
+			cursorLeadInMeasuredMs: measuredMs,
+			cursorLeadInEstimatedMs: estimatedMs,
 		};
 	} catch (error) {
 		console.error("[multi-display] Could not stitch monitors, keeping the primary monitor only:", error);

@@ -23,6 +23,7 @@ import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../cursor/bou
 import { startInteractionCapture, stopInteractionCapture } from "../cursor/interaction";
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../cursor/monitor";
 import {
+	getCursorCaptureElapsedMs,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
@@ -982,6 +983,9 @@ export function registerRecordingHandlers(
 					}
 
 					const proc = windowsCaptureProcess;
+					// How long the cursor clock has been running right now; compared with the video
+					// length afterwards to align cursor data with the footage.
+					const cursorElapsedAtStopMs = getCursorCaptureElapsedMs();
 					const preferredVideoPath = windowsCaptureTargetPath;
 					const preferredOrphanedMicAudioPath = windowsOrphanedMicAudioPath;
 					const diagnosticsSystemAudioPath = windowsSystemAudioPath;
@@ -1038,6 +1042,10 @@ export function registerRecordingHandlers(
 										),
 								}
 							: undefined,
+						{
+							videoDurationMs: validation.durationSeconds * 1000,
+							cursorElapsedAtStopMs,
+						},
 					);
 
 					setWindowsCaptureProcess(null);
@@ -1093,6 +1101,9 @@ export function registerRecordingHandlers(
 										stitched: multiDisplayResult.stitched,
 										singleMonitorView: Boolean(multiDisplayResult.camera),
 										cursorLeadInMs: multiDisplayResult.cursorLeadInMs,
+										cursorLeadInSource: multiDisplayResult.cursorLeadInSource,
+										cursorLeadInMeasuredMs: multiDisplayResult.cursorLeadInMeasuredMs,
+										cursorLeadInEstimatedMs: multiDisplayResult.cursorLeadInEstimatedMs,
 										monitors: multiDisplayResult.monitorRects,
 									},
 									null,
