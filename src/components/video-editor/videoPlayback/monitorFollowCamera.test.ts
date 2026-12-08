@@ -4,7 +4,9 @@ import {
 	bellPosition,
 	bellSpeed,
 	computeMonitorFollowCamera,
+	getMonitorFillScale,
 	getMonitorFollowGlides,
+	makeMonitorGeometry,
 } from "./monitorFollowCamera";
 
 function stop(id: string, startMs: number, endMs: number, cx: number, transitionMs = 1000): ZoomRegion {
@@ -78,5 +80,31 @@ describe("computeMonitorFollowCamera", () => {
 		const tight = [stop("a", 0, 1000, 0.25), stop("b", 1000, 1200, 0.75), stop("c", 1200, 4000, 0.25)];
 		const glides = getMonitorFollowGlides(tight);
 		expect(glides[2].startMs).toBeGreaterThanOrEqual(glides[1].endMs);
+	});
+});
+
+describe("fitting one monitor to the frame", () => {
+	// 16:9 frame, wide video (two 16:9 monitors) with a small margin around it.
+	const geometry = makeMonitorGeometry({ width: 1600, height: 900 }, { width: 1472, height: 414 });
+
+	it("zooms past the stored scale so padding cannot show the neighbouring monitor", () => {
+		const scale = getMonitorFillScale(2, geometry);
+		expect(scale).toBeCloseTo((1600 * 2 * 1.004) / 1472, 6);
+		expect(scale).toBeGreaterThan(2);
+		// One monitor then spans (at least) the whole frame width.
+		expect((1472 / 2) * scale).toBeGreaterThanOrEqual(1600);
+	});
+
+	it("does not change the scale without padding or without geometry", () => {
+		expect(getMonitorFillScale(2, undefined)).toBe(2);
+		const tight = makeMonitorGeometry({ width: 1600, height: 900 }, { width: 1600, height: 450 });
+		expect(getMonitorFillScale(2, tight)).toBeCloseTo(2 * 1.004, 6);
+	});
+
+	it("is used by the camera and ignores invalid geometry", () => {
+		const camera = computeMonitorFollowCamera(regions, 0, geometry);
+		expect(camera?.scale).toBeCloseTo((1600 * 2 * 1.004) / 1472, 6);
+		expect(makeMonitorGeometry({ width: 0, height: 900 }, { width: 10, height: 10 })).toBeUndefined();
+		expect(makeMonitorGeometry(null, { width: 10, height: 10 })).toBeUndefined();
 	});
 });

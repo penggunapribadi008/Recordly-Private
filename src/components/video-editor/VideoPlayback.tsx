@@ -117,6 +117,7 @@ import {
 	isWebcamMediaSynchronized,
 	shouldSeekWebcamMedia,
 } from "./videoPlayback/webcamSync";
+import { makeMonitorGeometry } from "./videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "./videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
@@ -2077,6 +2078,10 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 						connectZooms: connectZoomsRef.current,
 						zoomInDurationMs: zoomInDurationMsRef.current,
 						zoomOutDurationMs: zoomOutDurationMsRef.current,
+						monitorGeometry: makeMonitorGeometry(
+							stageSizeRef.current,
+							baseMaskRef.current,
+						),
 					},
 				);
 

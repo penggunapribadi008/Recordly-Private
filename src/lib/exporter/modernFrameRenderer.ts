@@ -55,6 +55,7 @@ import {
 	stepSpringValue,
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { getWebcamMediaTargetTimeSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
+import { makeMonitorGeometry } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
@@ -3342,6 +3343,10 @@ export class FrameRenderer {
 				connectZooms: this.config.connectZooms,
 				zoomInDurationMs: this.config.zoomInDurationMs,
 				zoomOutDurationMs: this.config.zoomOutDurationMs,
+				monitorGeometry: makeMonitorGeometry(
+					this.layoutCache.stageSize,
+					this.layoutCache.maskRect,
+				),
 			},
 		);
 

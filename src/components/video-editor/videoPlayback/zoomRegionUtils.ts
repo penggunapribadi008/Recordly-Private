@@ -7,7 +7,7 @@ import {
 } from "./constants";
 import { clampFocusToScale } from "./focusUtils";
 import { clamp01, easeOutZoom } from "./mathUtils";
-import { computeMonitorFollowCamera } from "./monitorFollowCamera";
+import { computeMonitorFollowCamera, type MonitorFollowGeometry } from "./monitorFollowCamera";
 
 const CHAINED_ZOOM_PAN_GAP_MS = 1350;
 const CONNECTED_ZOOM_PAN_DURATION_MS = 1000;
@@ -15,6 +15,8 @@ const ZOOM_IN_OVERLAP_MS = 1000;
 const ZOOM_ANIMATION_LEAD_MS = 200;
 
 type DominantRegionOptions = {
+	/** Output frame/video geometry; lets the multi-monitor camera fill the frame exactly. */
+	monitorGeometry?: MonitorFollowGeometry;
 	connectZooms?: boolean;
 	zoomInDurationMs?: number;
 	zoomOutDurationMs?: number;
@@ -196,7 +198,7 @@ export function findDominantRegion(
 	transition: ConnectedPanTransition | null;
 } {
 	// Multi-monitor recordings: a dedicated camera path replaces the ordinary zoom regions.
-	const monitorCamera = computeMonitorFollowCamera(regions, timeMs);
+	const monitorCamera = computeMonitorFollowCamera(regions, timeMs, options.monitorGeometry);
 	if (monitorCamera) {
 		return {
 			region: monitorCamera.region,

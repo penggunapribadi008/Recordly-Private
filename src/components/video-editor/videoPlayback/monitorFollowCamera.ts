@@ -41,15 +41,49 @@ export function bellSpeed(progress: number): number {
 	return Math.exp(-0.5 * ((p - 0.5) / BELL_SIGMA) ** 2);
 }
 
+/** Size of the output frame (stage) and of the video inside it (mask), in the same units. */
+export type MonitorFollowGeometry = {
+	stageWidth: number;
+	stageHeight: number;
+	maskWidth: number;
+	maskHeight: number;
+};
+
+export function makeMonitorGeometry(
+	stage: { width: number; height: number } | null | undefined,
+	mask: { width: number; height: number } | null | undefined,
+): MonitorFollowGeometry | undefined {
+	if (!stage || !mask || !(stage.width > 0) || !(mask.width > 0)) {
+		return undefined;
+	}
+	return {
+		stageWidth: stage.width,
+		stageHeight: stage.height,
+		maskWidth: mask.width,
+		maskHeight: mask.height,
+	};
+}
+
+/**
+ * Scale at which ONE monitor spans the whole width of the frame. The stored scale only makes
+ * the monitor span the video; padding around the video would then let the neighbouring
+ * monitor peek in at the edge. A hair of extra scale hides sub-pixel slivers.
+ */
+export function getMonitorFillScale(baseScale: number, geometry?: MonitorFollowGeometry): number {
+	if (!geometry) return baseScale;
+	const fill = (geometry.stageWidth * baseScale * 1.004) / geometry.maskWidth;
+	return Math.max(baseScale, fill);
+}
+
 type FollowStop = { region: ZoomRegion; scale: number; focus: ZoomFocus };
 
-function getFollowStops(regions: ZoomRegion[]): FollowStop[] {
+function getFollowStops(regions: ZoomRegion[], geometry?: MonitorFollowGeometry): FollowStop[] {
 	return regions
 		.filter((region) => region.monitorFollow)
 		.sort((a, b) => a.startMs - b.startMs)
 		.map((region) => ({
 			region,
-			scale: region.monitorFollow?.scale ?? 1,
+			scale: getMonitorFillScale(region.monitorFollow?.scale ?? 1, geometry),
 			focus: region.focus,
 		}));
 }
@@ -87,8 +121,9 @@ export function getMonitorFollowGlides(
 export function computeMonitorFollowCamera(
 	regions: ZoomRegion[],
 	timeMs: number,
+	geometry?: MonitorFollowGeometry,
 ): { region: ZoomRegion; scale: number } | null {
-	const stops = getFollowStops(regions);
+	const stops = getFollowStops(regions, geometry);
 	if (stops.length === 0) {
 		return null;
 	}

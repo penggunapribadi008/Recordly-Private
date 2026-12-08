@@ -37,6 +37,7 @@ import {
 	stepSpringValue,
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { getCursorStyleSizeMultiplier } from "@/components/video-editor/videoPlayback/uploadedCursorAssets";
+import { makeMonitorGeometry } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
 import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import { computeZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import {
@@ -2143,6 +2144,7 @@ export class ModernVideoExporter {
 			const timeMs = frameIndex * frameDurationMs;
 			const { region, strength, blendedScale } = findDominantRegion(zoomRegions, timeMs, {
 				connectZooms: this.config.connectZooms,
+				monitorGeometry: makeMonitorGeometry(stageSize, baseMask),
 			});
 
 			let targetScale = 1;
