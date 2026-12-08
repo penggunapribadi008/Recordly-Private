@@ -16,6 +16,8 @@ import {
 import { setMultiDisplayUnionRect } from "./multiDisplayState";
 
 export const RECORD_ALL_DISPLAYS_SETTING_KEY = "recordAllDisplays";
+/** Opt-in: auto-create the "camera follows the active monitor" zoom regions after recording. */
+export const MONITOR_FOLLOW_CAMERA_SETTING_KEY = "monitorFollowCamera";
 
 const START_TIMEOUT_MS = 12_000;
 const STOP_TIMEOUT_MS = 45_000;
@@ -369,19 +371,25 @@ export async function finishMultiDisplayCapture(
 	}
 }
 
-export function registerMultiDisplayHandlers() {
-	ipcMain.handle("get-multi-display-recording", () => ({
+function getMultiDisplayState() {
+	return {
 		supported: process.platform === "win32",
 		monitorCount: getScreen().getAllDisplays().length,
 		enabled: isRecordAllDisplaysEnabled(),
-	}));
+		followCamera: readAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY) === true,
+	};
+}
+
+export function registerMultiDisplayHandlers() {
+	ipcMain.handle("get-multi-display-recording", () => getMultiDisplayState());
 
 	ipcMain.handle("set-multi-display-recording", (_event, enabled: unknown) => {
 		writeAppSetting(RECORD_ALL_DISPLAYS_SETTING_KEY, enabled === true);
-		return {
-			supported: process.platform === "win32",
-			monitorCount: getScreen().getAllDisplays().length,
-			enabled: isRecordAllDisplaysEnabled(),
-		};
+		return getMultiDisplayState();
+	});
+
+	ipcMain.handle("set-monitor-follow-camera", (_event, enabled: unknown) => {
+		writeAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY, enabled === true);
+		return getMultiDisplayState();
 	});
 }

@@ -74,7 +74,11 @@ export function MorePopover({
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
 	const { hotkeys, failed: failedHotkeys, update: updateHotkeys } = useRecordingHotkeys();
-	const { state: multiDisplay, setEnabled: setMultiDisplayEnabled } = useMultiDisplayRecording();
+	const {
+		state: multiDisplay,
+		setEnabled: setMultiDisplayEnabled,
+		setFollowCamera,
+	} = useMultiDisplayRecording();
 	const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
 	return (
@@ -167,6 +171,19 @@ export function MorePopover({
 							"Applies to the next screen recording. Joined into one wide video.",
 						)}
 					</div>
+					{multiDisplay.enabled && (
+						<DropdownItem
+							icon={<MonitorIcon size={16} />}
+							selected={multiDisplay.followCamera}
+							onClick={() => {
+								void setFollowCamera(!multiDisplay.followCamera);
+							}}
+						>
+							{multiDisplay.followCamera
+								? t("recording.followCameraOn", "Auto camera on active monitor: on")
+								: t("recording.followCameraOff", "Auto camera on active monitor: off")}
+						</DropdownItem>
+					)}
 				</>
 			)}
 			{hotkeys && (

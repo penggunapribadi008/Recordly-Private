@@ -4,6 +4,8 @@ type MultiDisplayRecordingState = {
 	supported: boolean;
 	monitorCount: number;
 	enabled: boolean;
+	/** Opt-in "camera follows the active monitor" after recording. */
+	followCamera: boolean;
 };
 
 /** "Record all monitors" setting (Windows, 2+ monitors). Applies to the next recording. */
@@ -34,5 +36,14 @@ export function useMultiDisplayRecording() {
 		}
 	}, []);
 
-	return { state, setEnabled };
+	const setFollowCamera = useCallback(async (followCamera: boolean) => {
+		setState((current) => (current ? { ...current, followCamera } : current));
+		try {
+			setState(await window.electronAPI.setMonitorFollowCamera(followCamera));
+		} catch (error) {
+			console.warn("Failed to save camera-follow setting:", error);
+		}
+	}, []);
+
+	return { state, setEnabled, setFollowCamera };
 }

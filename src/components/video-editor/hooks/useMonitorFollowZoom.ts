@@ -61,11 +61,14 @@ export function useMonitorFollowZoom({
 			return;
 		}
 		setState({ forPath: videoSourcePath, loaded: false, layout: null });
-		void window.electronAPI
-			?.getMonitorLayout?.(videoSourcePath)
-			.then((result) => {
+		// The camera is opt-in; without it the ordinary auto-zoom behaves as usual.
+		void Promise.all([
+			window.electronAPI?.getMultiDisplayRecording?.(),
+			window.electronAPI?.getMonitorLayout?.(videoSourcePath),
+		])
+			.then(([settings, result]) => {
 				if (cancelled) return;
-				const layout = result?.success ? result.layout : null;
+				const layout = settings?.followCamera && result?.success ? result.layout : null;
 				setState({
 					forPath: videoSourcePath,
 					loaded: true,

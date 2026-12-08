@@ -612,11 +612,19 @@ interface Window {
 			supported: boolean;
 			monitorCount: number;
 			enabled: boolean;
+			followCamera: boolean;
 		}>;
 		setMultiDisplayRecording: (enabled: boolean) => Promise<{
 			supported: boolean;
 			monitorCount: number;
 			enabled: boolean;
+			followCamera: boolean;
+		}>;
+		setMonitorFollowCamera: (enabled: boolean) => Promise<{
+			supported: boolean;
+			monitorCount: number;
+			enabled: boolean;
+			followCamera: boolean;
 		}>;
 		onRecordingHotkey: (
 			callback: (action: "toggle-recording" | "pause-resume") => void,
