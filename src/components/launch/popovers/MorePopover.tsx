@@ -74,11 +74,7 @@ export function MorePopover({
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
 	const { hotkeys, failed: failedHotkeys, update: updateHotkeys } = useRecordingHotkeys();
-	const {
-		state: multiDisplay,
-		setEnabled: setMultiDisplayEnabled,
-		setFollowCamera,
-	} = useMultiDisplayRecording();
+	const { state: multiDisplay, setEnabled: setMultiDisplayEnabled } = useMultiDisplayRecording();
 	const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
 	return (
@@ -166,29 +162,11 @@ export function MorePopover({
 							color: "var(--launch-text-muted)",
 						}}
 					>
-						{multiDisplay.enabled && multiDisplay.followCamera
-							? t(
-									"recording.singleMonitorHint",
-									"Next recording: one monitor at a time, switching with your cursor. No zoom.",
-								)
-							: t(
-									"recording.allMonitorsHint",
-									"Applies to the next screen recording. Both monitors side by side in one wide video.",
-								)}
+						{t(
+							"recording.allMonitorsHint",
+							"Applies to the next screen recording. Joined into one wide video.",
+						)}
 					</div>
-					{multiDisplay.enabled && (
-						<DropdownItem
-							icon={<MonitorIcon size={16} />}
-							selected={multiDisplay.followCamera}
-							onClick={() => {
-								void setFollowCamera(!multiDisplay.followCamera);
-							}}
-						>
-							{multiDisplay.followCamera
-								? t("recording.followCameraOn", "One monitor at a time: on")
-								: t("recording.followCameraOff", "One monitor at a time: off")}
-						</DropdownItem>
-					)}
 				</>
 			)}
 			{hotkeys && (

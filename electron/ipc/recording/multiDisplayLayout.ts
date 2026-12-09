@@ -59,14 +59,7 @@ function seconds(ms: number): string {
  * canvas; every other monitor is overlaid at its desktop position. A monitor that started a
  * little later holds its first frame until it begins.
  */
-/** Optional last step: crop the stitched canvas to a window that moves over time (ffmpeg exprs). */
-export type StitchCrop = { width: number; height: number; xExpr: string; yExpr: string };
-
-export function buildStitchFilterComplex(
-	inputs: StitchInput[],
-	fps: number,
-	crop?: StitchCrop,
-): string {
+export function buildStitchFilterComplex(inputs: StitchInput[], fps: number): string {
 	if (inputs.length < 2) {
 		throw new Error("Stitching needs at least two monitor recordings");
 	}
@@ -101,17 +94,7 @@ export function buildStitchFilterComplex(
 		);
 	}
 
-	const last = `[c${inputs.length - 1}]`;
-	if (crop) {
-		const maxX = Math.max(0, canvas.width - crop.width);
-		const maxY = Math.max(0, canvas.height - crop.height);
-		parts.push(
-			`${last}crop=w=${crop.width}:h=${crop.height}:` +
-				`x='clip(${crop.xExpr},0,${maxX})':y='clip(${crop.yExpr},0,${maxY})',format=yuv420p[vout]`,
-		);
-	} else {
-		parts.push(`${last}format=yuv420p[vout]`);
-	}
+	parts.push(`[c${inputs.length - 1}]format=yuv420p[vout]`);
 	return parts.join(";");
 }
 
@@ -119,7 +102,6 @@ export function buildStitchFfmpegArgs(
 	inputs: StitchInput[],
 	outputPath: string,
 	fps: number,
-	crop?: StitchCrop,
 ): string[] {
 	const args = ["-y", "-hide_banner", "-loglevel", "error", "-nostats"];
 	for (const input of inputs) {
@@ -127,7 +109,7 @@ export function buildStitchFfmpegArgs(
 	}
 	args.push(
 		"-filter_complex",
-		buildStitchFilterComplex(inputs, fps, crop),
+		buildStitchFilterComplex(inputs, fps),
 		"-map",
 		"[vout]",
 		"-an",
@@ -190,50 +172,4 @@ export function buildMonitorLayoutSidecar(
 				height: round(rect.height / canvas.height),
 			})),
 	};
-}
-
-/**
- * How far the video runs ahead of the cursor clock when that clock starts.
- *
- * Recordly starts the native capture first (often pausing it straight away for the countdown) and
- * only starts the cursor clock afterwards, so the video already holds some footage that the
- * cursor timeline knows nothing about. Adding this value to every cursor timestamp lines the two
- * up. Paused time is not part of the video, so it is subtracted.
- */
-export function computeCursorLeadInMs(options: {
-	primaryStartedAtMs: number;
-	cursorStartedAtMs: number;
-	pausedAccumMs: number;
-	pauseStartedAtMs: number | null;
-}): number {
-	const runningPause =
-		options.pauseStartedAtMs === null
-			? 0
-			: Math.max(0, options.cursorStartedAtMs - options.pauseStartedAtMs);
-	const lead =
-		options.cursorStartedAtMs -
-		options.primaryStartedAtMs -
-		options.pausedAccumMs -
-		runningPause;
-	return Number.isFinite(lead) ? Math.max(0, lead) : 0;
-}
-
-/**
- * Picks the cursor lead-in. The direct measurement (video length minus how long the cursor clock
- * has been running when recording stops) does not depend on how start/pause happened, so it wins
- * whenever it is plausible; the estimate from start/pause bookkeeping is the fallback.
- */
-export function resolveCursorLeadInMs(options: {
-	measuredMs: number | null;
-	estimatedMs: number | null;
-}): { leadInMs: number; source: "measured" | "estimated" | "none" } {
-	const plausible = (value: number | null): value is number =>
-		value !== null && Number.isFinite(value) && value >= -500 && value <= 30_000;
-	if (plausible(options.measuredMs)) {
-		return { leadInMs: Math.max(0, options.measuredMs), source: "measured" };
-	}
-	if (plausible(options.estimatedMs)) {
-		return { leadInMs: Math.max(0, options.estimatedMs), source: "estimated" };
-	}
-	return { leadInMs: 0, source: "none" };
 }

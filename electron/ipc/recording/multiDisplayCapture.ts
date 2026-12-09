@@ -8,33 +8,14 @@ import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import type { WinMonitorHandle } from "../monitorResolver";
 import { getScreen, moveFileWithOverwrite } from "../utils";
 import {
-	buildAxisExpression,
-	buildCameraPlan,
-	type CameraSample,
-	remapCursorToCamera,
-} from "./monitorCameraPlan";
-import {
 	buildStitchFfmpegArgs,
-	computeCursorLeadInMs,
-	getStitchCanvasSize,
-	resolveCursorLeadInMs,
 	type PixelRect,
-	type StitchCrop,
 	type StitchInput,
 	unionRect,
 } from "./multiDisplayLayout";
 import { setMultiDisplayUnionRect } from "./multiDisplayState";
 
 export const RECORD_ALL_DISPLAYS_SETTING_KEY = "recordAllDisplays";
-/**
- * Opt-in: instead of one wide video with both monitors, the result shows ONE monitor at a time
- * (native size, no zoom) and switches to the other one when the cursor moves there.
- */
-export const MONITOR_FOLLOW_CAMERA_SETTING_KEY = "monitorFollowCamera";
-
-export function isMonitorFollowCameraEnabled(): boolean {
-	return readAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY) === true;
-}
 
 const START_TIMEOUT_MS = 12_000;
 const STOP_TIMEOUT_MS = 45_000;
@@ -54,11 +35,6 @@ type ActiveSession = {
 	secondaries: SecondaryCapture[];
 	/** When the primary capture reported "Recording started" (ms since epoch). */
 	primaryStartedAtMs?: number;
-	/** Time the primary capture has spent paused so far (warm-start countdown, user pauses). */
-	pausedAccumMs: number;
-	pauseStartedAtMs: number | null;
-	/** Video-ahead-of-cursor offset, measured when the cursor clock started. */
-	cursorLeadInMs: number | null;
 };
 
 let session: ActiveSession | null = null;
@@ -180,7 +156,7 @@ export function beginMultiDisplayCapture(options: {
 	}
 
 	const primaryRect = toRect(primary);
-	session = { primaryRect, secondaries, pausedAccumMs: 0, pauseStartedAtMs: null, cursorLeadInMs: null };
+	session = { primaryRect, secondaries };
 	// Cursor positions are recorded against the full desktop from this moment on.
 	setMultiDisplayUnionRect(unionRect([primaryRect, ...others.map(toRect)]));
 
@@ -211,9 +187,6 @@ export function beginMultiDisplayCapture(options: {
 }
 
 export function pauseMultiDisplayCapture() {
-	if (session && session.pauseStartedAtMs === null) {
-		session.pauseStartedAtMs = Date.now();
-	}
 	for (const capture of session?.secondaries ?? []) {
 		try {
 			capture.proc.stdin.write("pause\n");
@@ -224,10 +197,6 @@ export function pauseMultiDisplayCapture() {
 }
 
 export function resumeMultiDisplayCapture() {
-	if (session && session.pauseStartedAtMs !== null) {
-		session.pausedAccumMs += Math.max(0, Date.now() - session.pauseStartedAtMs);
-		session.pauseStartedAtMs = null;
-	}
 	for (const capture of session?.secondaries ?? []) {
 		try {
 			capture.proc.stdin.write("resume\n");
@@ -235,19 +204,6 @@ export function resumeMultiDisplayCapture() {
 			/* ignore */
 		}
 	}
-}
-
-/** Call when the cursor clock starts; measures how far the video is ahead of it. */
-export function markMultiDisplayCursorClockStarted(nowMs = Date.now()) {
-	if (!session || session.cursorLeadInMs !== null || session.primaryStartedAtMs === undefined) {
-		return;
-	}
-	session.cursorLeadInMs = computeCursorLeadInMs({
-		primaryStartedAtMs: session.primaryStartedAtMs,
-		cursorStartedAtMs: nowMs,
-		pausedAccumMs: session.pausedAccumMs,
-		pauseStartedAtMs: session.pauseStartedAtMs,
-	});
 }
 
 /** Kills extra captures and forgets the session (stop failure, quit, new recording). */
@@ -324,17 +280,6 @@ export type MultiDisplayFinishResult = {
 	primaryRect: PixelRect | null;
 	/** Rect the cursor telemetry was recorded against (null if the session was never active). */
 	recordedAgainstRect: PixelRect | null;
-	/** Set when the video was cropped to one monitor at a time; maps cursor data to that view. */
-	camera: {
-		/** `timeMs` is the cursor timestamp as recorded (not yet shifted by `cursorLeadInMs`). */
-		remap: (timeMs: number, cx: number, cy: number) => { cx: number; cy: number };
-	} | null;
-	/** Add this to every cursor timestamp so it lines up with the video (0 if not measured). */
-	cursorLeadInMs: number;
-	/** Where `cursorLeadInMs` came from, and both candidates (for diagnostics). */
-	cursorLeadInSource: "measured" | "estimated" | "none";
-	cursorLeadInMeasuredMs: number | null;
-	cursorLeadInEstimatedMs: number | null;
 };
 
 /**
@@ -344,8 +289,6 @@ export type MultiDisplayFinishResult = {
 export async function finishMultiDisplayCapture(
 	primaryVideoPath: string,
 	fps = 60,
-	follow?: { getSamples: () => CameraSample[] },
-	timing?: { videoDurationMs: number; cursorElapsedAtStopMs: number },
 ): Promise<MultiDisplayFinishResult> {
 	const current = session;
 	if (!current || current.secondaries.length === 0) {
@@ -356,25 +299,8 @@ export async function finishMultiDisplayCapture(
 			monitorRects: [],
 			primaryRect: null,
 			recordedAgainstRect: null,
-			camera: null,
-			cursorLeadInMs: 0,
-			cursorLeadInSource: "none",
-			cursorLeadInMeasuredMs: null,
-			cursorLeadInEstimatedMs: null,
 		};
 	}
-
-	// Video length minus the time the cursor clock had been running at the moment of stopping =
-	// footage that exists in the video but not on the cursor timeline.
-	const measuredMs = timing
-		? timing.videoDurationMs - timing.cursorElapsedAtStopMs
-		: null;
-	const resolvedLeadIn = resolveCursorLeadInMs({
-		measuredMs,
-		estimatedMs: current.cursorLeadInMs,
-	});
-	const estimatedMs = current.cursorLeadInMs;
-	current.cursorLeadInMs = resolvedLeadIn.leadInMs;
 
 	const primaryRect = current.primaryRect;
 	const recordedAgainstRect = unionRect([
@@ -387,11 +313,6 @@ export async function finishMultiDisplayCapture(
 		monitorRects: [],
 		primaryRect,
 		recordedAgainstRect,
-		camera: null,
-		cursorLeadInMs: current.cursorLeadInMs ?? 0,
-		cursorLeadInSource: resolvedLeadIn.source,
-		cursorLeadInMeasuredMs: measuredMs,
-		cursorLeadInEstimatedMs: estimatedMs,
 	};
 
 	const outputs = await Promise.all(current.secondaries.map(stopSecondary));
@@ -426,55 +347,16 @@ export async function finishMultiDisplayCapture(
 			throw new Error("No extra monitor recording was produced");
 		}
 
-		const covered = unionRect(inputs.map((input) => input.rect));
-
-		// Single-monitor view: crop the stitched canvas to one monitor that follows the cursor.
-		let crop: StitchCrop | undefined;
-		let camera: MultiDisplayFinishResult["camera"] = null;
-		if (follow) {
-			const canvas = getStitchCanvasSize([covered]);
-			const plan = buildCameraPlan({
-				monitors: inputs.map((input) => ({
-					x: input.rect.x - covered.x,
-					y: input.rect.y - covered.y,
-					width: input.rect.width,
-					height: input.rect.height,
-				})),
-				canvasWidth: canvas.width,
-				canvasHeight: canvas.height,
-				// The plan lives on the video timeline, so shift the cursor timestamps onto it.
-				samples: follow
-					.getSamples()
-					.map((sample) => ({ ...sample, timeMs: sample.timeMs + (current.cursorLeadInMs ?? 0) })),
-			});
-			if (plan) {
-				crop = {
-					width: plan.windowWidth,
-					height: plan.windowHeight,
-					xExpr: buildAxisExpression(plan, "x"),
-					yExpr: buildAxisExpression(plan, "y"),
-				};
-				const leadInMs = current.cursorLeadInMs ?? 0;
-				camera = {
-					remap: (timeMs, cx, cy) => remapCursorToCamera(plan, timeMs + leadInMs, cx, cy),
-				};
-			}
-		}
-
-		await runFfmpeg(buildStitchFfmpegArgs(inputs, stitchedPath, fps, crop));
+		await runFfmpeg(buildStitchFfmpegArgs(inputs, stitchedPath, fps));
 		await moveFileWithOverwrite(stitchedPath, primaryVideoPath);
 
+		const covered = unionRect(inputs.map((input) => input.rect));
 		return {
 			stitched: true,
 			coveredRect: covered,
 			monitorRects: inputs.map((input) => input.rect),
 			primaryRect,
 			recordedAgainstRect,
-			camera,
-			cursorLeadInMs: current.cursorLeadInMs ?? 0,
-			cursorLeadInSource: resolvedLeadIn.source,
-			cursorLeadInMeasuredMs: measuredMs,
-			cursorLeadInEstimatedMs: estimatedMs,
 		};
 	} catch (error) {
 		console.error("[multi-display] Could not stitch monitors, keeping the primary monitor only:", error);
@@ -487,25 +369,19 @@ export async function finishMultiDisplayCapture(
 	}
 }
 
-function getMultiDisplayState() {
-	return {
+export function registerMultiDisplayHandlers() {
+	ipcMain.handle("get-multi-display-recording", () => ({
 		supported: process.platform === "win32",
 		monitorCount: getScreen().getAllDisplays().length,
 		enabled: isRecordAllDisplaysEnabled(),
-		followCamera: readAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY) === true,
-	};
-}
-
-export function registerMultiDisplayHandlers() {
-	ipcMain.handle("get-multi-display-recording", () => getMultiDisplayState());
+	}));
 
 	ipcMain.handle("set-multi-display-recording", (_event, enabled: unknown) => {
 		writeAppSetting(RECORD_ALL_DISPLAYS_SETTING_KEY, enabled === true);
-		return getMultiDisplayState();
-	});
-
-	ipcMain.handle("set-monitor-follow-camera", (_event, enabled: unknown) => {
-		writeAppSetting(MONITOR_FOLLOW_CAMERA_SETTING_KEY, enabled === true);
-		return getMultiDisplayState();
+		return {
+			supported: process.platform === "win32",
+			monitorCount: getScreen().getAllDisplays().length,
+			enabled: isRecordAllDisplaysEnabled(),
+		};
 	});
 }

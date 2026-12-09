@@ -630,9 +630,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setMultiDisplayRecording: (enabled: boolean) => {
 		return ipcRenderer.invoke("set-multi-display-recording", enabled);
 	},
-	setMonitorFollowCamera: (enabled: boolean) => {
-		return ipcRenderer.invoke("set-monitor-follow-camera", enabled);
-	},
 	onRecordingHotkey: (callback: (action: "toggle-recording" | "pause-resume") => void) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,

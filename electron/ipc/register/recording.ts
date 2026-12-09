@@ -23,7 +23,6 @@ import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../cursor/bou
 import { startInteractionCapture, stopInteractionCapture } from "../cursor/interaction";
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../cursor/monitor";
 import {
-	getCursorCaptureElapsedMs,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
@@ -36,6 +35,13 @@ import {
 	writeCursorTelemetry,
 } from "../cursor/telemetry";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
+import {
+	clearNativeVideoClock,
+	consumeNativeVideoClockStart,
+	pauseNativeVideoClock,
+	resumeNativeVideoClock,
+	startNativeVideoClock,
+} from "../recording/nativeVideoClock";
 import { getMonitorHandles } from "../monitorResolver";
 import {
 	ensureNativeCaptureHelperBinary,
@@ -79,12 +85,14 @@ import {
 	abortMultiDisplayCapture,
 	beginMultiDisplayCapture,
 	finishMultiDisplayCapture,
-	isMonitorFollowCameraEnabled,
-	markMultiDisplayCursorClockStarted,
 	pauseMultiDisplayCapture,
 	resumeMultiDisplayCapture,
 } from "../recording/multiDisplayCapture";
-import { getMonitorLayoutPath, remapNormalizedPoint } from "../recording/multiDisplayLayout";
+import {
+	buildMonitorLayoutSidecar,
+	getMonitorLayoutPath,
+	remapNormalizedPoint,
+} from "../recording/multiDisplayLayout";
 import { resolveRecordedVideoStoragePath } from "../recording/storagePath";
 import {
 	attachWindowsCaptureLifecycle,
@@ -133,7 +141,6 @@ import {
 	setNativeCaptureSystemAudioPath,
 	setNativeCaptureTargetPath,
 	setNativeScreenRecordingActive,
-	activeCursorSamples,
 	pendingCursorSamples,
 	setPendingCursorSamples,
 	setWindowsCaptureOutputBuffer,
@@ -503,10 +510,15 @@ export function registerRecordingHandlers(
 						// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 						// We attempt to resolve the handle by matching the physical coordinates of the target display.
 						const monitors = getMonitorHandles();
+						// Electron bounds are scaled (DIP); monitor handles use physical pixels.
+						const physicalBounds = getScreen().dipToScreenRect(
+							null,
+							captureTarget.bounds,
+						);
 						const matchedMonitor = monitors.find(
 							(monitor) =>
-								monitor.x === Math.round(captureTarget.bounds.x) &&
-								monitor.y === Math.round(captureTarget.bounds.y),
+								Math.abs(monitor.x - physicalBounds.x) <= 2 &&
+								Math.abs(monitor.y - physicalBounds.y) <= 2,
 						);
 
 						knownMonitors = monitors;
@@ -518,10 +530,10 @@ export function registerRecordingHandlers(
 							config.displayId = captureTarget.displayId;
 						}
 
-						config.displayX = Math.round(captureTarget.bounds.x);
-						config.displayY = Math.round(captureTarget.bounds.y);
-						config.displayW = Math.round(captureTarget.bounds.width);
-						config.displayH = Math.round(captureTarget.bounds.height);
+						config.displayX = Math.round(physicalBounds.x);
+						config.displayY = Math.round(physicalBounds.y);
+						config.displayW = Math.round(physicalBounds.width);
+						config.displayH = Math.round(physicalBounds.height);
 					}
 
 					if (options?.capturesSystemAudio) {
@@ -611,7 +623,9 @@ export function registerRecordingHandlers(
 					});
 
 					await waitForWindowsCaptureStart(wcProc);
-					await multiDisplay?.finishStart(Date.now());
+					const videoStartedAtMs = Date.now();
+					startNativeVideoClock(videoStartedAtMs);
+					await multiDisplay?.finishStart(videoStartedAtMs);
 					const microphoneFallbackRequired =
 						browserMicFallbackRequested ||
 						shouldUseWindowsBrowserMicrophoneFallback(captureOutput, options);
@@ -983,9 +997,6 @@ export function registerRecordingHandlers(
 					}
 
 					const proc = windowsCaptureProcess;
-					// How long the cursor clock has been running right now; compared with the video
-					// length afterwards to align cursor data with the footage.
-					const cursorElapsedAtStopMs = getCursorCaptureElapsedMs();
 					const preferredVideoPath = windowsCaptureTargetPath;
 					const preferredOrphanedMicAudioPath = windowsOrphanedMicAudioPath;
 					const diagnosticsSystemAudioPath = windowsSystemAudioPath;
@@ -1031,22 +1042,24 @@ export function registerRecordingHandlers(
 					const validation = await validateRecordedVideo(finalVideoPath);
 
 					// "Record all monitors": merge the extra monitor videos into the primary file.
-					const multiDisplayResult = await finishMultiDisplayCapture(
-						finalVideoPath,
-						60,
-						isMonitorFollowCameraEnabled()
-							? {
-									getSamples: () =>
-										[...pendingCursorSamples, ...activeCursorSamples].map(
-											(sample) => ({ timeMs: sample.timeMs, cx: sample.cx }),
-										),
-								}
-							: undefined,
-						{
-							videoDurationMs: validation.durationSeconds * 1000,
-							cursorElapsedAtStopMs,
-						},
-					);
+					const multiDisplayResult = await finishMultiDisplayCapture(finalVideoPath);
+					if (multiDisplayResult.stitched && multiDisplayResult.coveredRect) {
+						// Tells the editor where each monitor sits inside the wide video.
+						try {
+							await fs.writeFile(
+								getMonitorLayoutPath(finalVideoPath),
+								JSON.stringify(
+									buildMonitorLayoutSidecar(
+										multiDisplayResult.monitorRects,
+										multiDisplayResult.coveredRect,
+									),
+								),
+								"utf-8",
+							);
+						} catch (error) {
+							console.warn("Failed to write monitor layout:", error);
+						}
+					}
 
 					setWindowsCaptureProcess(null);
 					setWindowsNativeCaptureActive(false);
@@ -1080,50 +1093,6 @@ export function registerRecordingHandlers(
 
 					// Persist cursor telemetry before returning so the editor can find it immediately
 					snapshotCursorTelemetryForPersistence();
-					const monitorCamera = multiDisplayResult.camera;
-					if (monitorCamera) {
-						// The video now shows one monitor at a time: express every cursor sample
-						// (recorded against the whole desktop) relative to what was on screen.
-						setPendingCursorSamples(
-							pendingCursorSamples.map((sample) => ({
-								...sample,
-								...monitorCamera.remap(sample.timeMs, sample.cx, sample.cy),
-							})),
-						);
-					}
-					if (multiDisplayResult.recordedAgainstRect) {
-						// Small note next to the video so timing problems can be diagnosed afterwards.
-						void fs
-							.writeFile(
-								`${finalVideoPath}.multi-display.json`,
-								JSON.stringify(
-									{
-										stitched: multiDisplayResult.stitched,
-										singleMonitorView: Boolean(multiDisplayResult.camera),
-										cursorLeadInMs: multiDisplayResult.cursorLeadInMs,
-										cursorLeadInSource: multiDisplayResult.cursorLeadInSource,
-										cursorLeadInMeasuredMs: multiDisplayResult.cursorLeadInMeasuredMs,
-										cursorLeadInEstimatedMs: multiDisplayResult.cursorLeadInEstimatedMs,
-										monitors: multiDisplayResult.monitorRects,
-									},
-									null,
-									2,
-								),
-								"utf-8",
-							)
-							.catch(() => undefined);
-					}
-					if (multiDisplayResult.cursorLeadInMs > 0) {
-						// The video holds footage from before the cursor clock started (native capture
-						// starts first); move the cursor timeline forward so clicks land on time.
-						const leadInMs = multiDisplayResult.cursorLeadInMs;
-						setPendingCursorSamples(
-							pendingCursorSamples.map((sample) => ({
-								...sample,
-								timeMs: sample.timeMs + leadInMs,
-							})),
-						);
-					}
 					if (
 						!multiDisplayResult.stitched &&
 						multiDisplayResult.recordedAgainstRect &&
@@ -1431,6 +1400,7 @@ export function registerRecordingHandlers(
 			try {
 				windowsCaptureProcess.stdin.write("pause\n");
 				pauseMultiDisplayCapture();
+				pauseNativeVideoClock();
 				setWindowsCapturePaused(true);
 				return { success: true };
 			} catch (error) {
@@ -1488,6 +1458,7 @@ export function registerRecordingHandlers(
 			try {
 				windowsCaptureProcess.stdin.write("resume\n");
 				resumeMultiDisplayCapture();
+				resumeNativeVideoClock();
 				setWindowsCapturePaused(false);
 				return { success: true };
 			} catch (error) {
@@ -1984,8 +1955,7 @@ export function registerRecordingHandlers(
 			setIsCursorCaptureActive(true);
 			setActiveCursorSamples([]);
 			setPendingCursorSamples([]);
-			setCursorCaptureStartTimeMs(Date.now());
-			markMultiDisplayCursorClockStarted();
+			setCursorCaptureStartTimeMs(consumeNativeVideoClockStart());
 			resetCursorCaptureClock();
 			setLinuxCursorScreenPoint(null);
 			setLastLeftClick(null);
@@ -1993,6 +1963,7 @@ export function registerRecordingHandlers(
 			startCursorSampling();
 			void startInteractionCapture();
 		} else {
+			clearNativeVideoClock();
 			setIsCursorCaptureActive(false);
 			stopCursorCapture();
 			stopInteractionCapture();
