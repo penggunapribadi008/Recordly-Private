@@ -123,7 +123,7 @@ export function computeMonitorFollowCamera(
 	regions: ZoomRegion[],
 	timeMs: number,
 	_geometry?: MonitorFollowGeometry,
-): { region: ZoomRegion; scale: number } | null {
+): { region: ZoomRegion; scale: number; gliding: boolean } | null {
 	const stops = getFollowStops(regions);
 	if (stops.length === 0) {
 		return null;
@@ -140,11 +140,13 @@ export function computeMonitorFollowCamera(
 	const stop = stops[current];
 	let focus = stop.focus;
 	let scale = stop.scale;
+	let gliding = false;
 
 	if (current > 0) {
 		const glide = glides[current];
 		const progress = (timeMs - glide.startMs) / (glide.endMs - glide.startMs);
 		if (progress < 1) {
+			gliding = true;
 			const eased = bellPosition(progress);
 			const from = stops[current - 1];
 			focus = {
@@ -155,7 +157,7 @@ export function computeMonitorFollowCamera(
 		}
 	}
 
-	return { region: { ...stop.region, focus, mode: "manual" }, scale };
+	return { region: { ...stop.region, focus, mode: "manual" }, scale, gliding };
 }
 
 /**

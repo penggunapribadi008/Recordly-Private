@@ -50,15 +50,18 @@ export function buildTimelineItems(params: {
 	captionCues?: CaptionCue[];
 }): TimelineRenderItem[] {
 	const { zoomRegions, clipRegions, annotationRegions, audioRegions, captionCues = [] } = params;
-	const zooms: TimelineRenderItem[] = zoomRegions.map((region, index) => ({
-		id: region.id,
-		rowId: ZOOM_ROW_ID,
-		span: { start: region.startMs, end: region.endMs },
-		label: `Zoom ${index + 1}`,
-		zoomDepth: region.depth,
-		zoomMode: region.mode ?? "auto",
-		variant: "zoom",
-	}));
+	// The multi-monitor camera is an internal layer: it is not shown or edited on the timeline.
+	const zooms: TimelineRenderItem[] = zoomRegions
+		.filter((region) => !region.monitorFollow)
+		.map((region, index) => ({
+			id: region.id,
+			rowId: ZOOM_ROW_ID,
+			span: { start: region.startMs, end: region.endMs },
+			label: `Zoom ${index + 1}`,
+			zoomDepth: region.depth,
+			zoomMode: region.mode ?? "auto",
+			variant: "zoom",
+		}));
 
 	const clips: TimelineRenderItem[] = clipRegions.map((region, index) => {
 		const displayDurationMs = Math.max(0, region.endMs - region.startMs);
@@ -115,12 +118,14 @@ export function buildAllRegionSpans(params: {
 	audioRegions: AudioRegion[];
 }): TimelineRegionSpan[] {
 	const { zoomRegions, clipRegions, audioRegions } = params;
-	const zooms = zoomRegions.map((r) => ({
-		id: r.id,
-		start: r.startMs,
-		end: r.endMs,
-		rowId: ZOOM_ROW_ID,
-	}));
+	const zooms = zoomRegions
+		.filter((r) => !r.monitorFollow)
+		.map((r) => ({
+			id: r.id,
+			start: r.startMs,
+			end: r.endMs,
+			rowId: ZOOM_ROW_ID,
+		}));
 	const clips = clipRegions.map((r) => ({
 		id: r.id,
 		start: r.startMs,

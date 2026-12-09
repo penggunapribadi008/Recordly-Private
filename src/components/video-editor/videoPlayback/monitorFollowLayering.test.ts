@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ZoomRegion } from "../types";
-import { findDominantRegion } from "./zoomRegionUtils";
+import { findDominantRegion, resolveMonitorLayerTarget } from "./zoomRegionUtils";
 
 function stop(id: string, startMs: number, endMs: number, cx: number): ZoomRegion {
 	return {
@@ -14,8 +14,8 @@ function stop(id: string, startMs: number, endMs: number, cx: number): ZoomRegio
 	};
 }
 
-function cursorZoom(startMs: number, endMs: number, cx: number, cy = 0.5): ZoomRegion {
-	return { id: "z", startMs, endMs, depth: 2, focus: { cx, cy }, mode: "auto" };
+function cursorZoom(startMs: number, endMs: number, cx: number): ZoomRegion {
+	return { id: "z", startMs, endMs, depth: 2, focus: { cx, cy: 0.5 }, mode: "auto" };
 }
 
 const monitors = [stop("a", 0, 10000, 0.25), stop("b", 10000, 20000, 0.75)];
@@ -23,36 +23,52 @@ const monitors = [stop("a", 0, 10000, 0.25), stop("b", 10000, 20000, 0.75)];
 describe("cursor zoom layered on the monitor camera", () => {
 	it("keeps the plain monitor camera when no zoom is active", () => {
 		const result = findDominantRegion([...monitors, cursorZoom(4000, 6000, 0.2)], 1000);
+		expect(result.monitorLayer).toBeUndefined();
 		expect(result.blendedScale).toBeCloseTo(2, 6);
 		expect(result.region?.focus.cx).toBeCloseTo(0.25, 6);
-		expect(result.region?.monitorFollow).toBeDefined();
 	});
 
-	it("zooms deeper than the monitor view while a cursor zoom is held", () => {
-		const result = findDominantRegion([...monitors, cursorZoom(2000, 8000, 0.2)], 5000);
-		// depth 2 = 1.5x relative to the monitor view (2x) => 3x total
-		expect(result.blendedScale).toBeCloseTo(3, 3);
-		expect(result.region?.mode).toBe("manual");
-		expect(result.region?.monitorFollow).toBeDefined();
-		expect(result.region?.focus.cx).toBeCloseTo(0.2, 3);
+	it("hands the ordinary auto zoom back untouched, with the monitor as base", () => {
+		const result = findDominantRegion([...monitors, cursorZoom(2000, 8000, 0.1)], 5000);
+		expect(result.region?.id).toBe("z");
+		expect(result.region?.mode).toBe("auto");
+		// original focus, not clamped toward the middle of the wide video
+		expect(result.region?.focus.cx).toBeCloseTo(0.1, 6);
+		expect(result.monitorLayer).toEqual({ focus: { cx: 0.25, cy: 0.5 }, scale: 2 });
+		expect(result.strength).toBeGreaterThan(0);
+	});
+
+	it("reports gliding only while the camera moves between monitors", () => {
+		expect(findDominantRegion(monitors, 3000).monitorGliding).toBe(false);
+		expect(findDominantRegion(monitors, 9900).monitorGliding).toBe(true);
+	});
+
+	it("zooms deeper than the monitor view: depth is relative to the monitor", () => {
+		const layer = { focus: { cx: 0.25, cy: 0.5 }, scale: 2 };
+		const full = resolveMonitorLayerTarget(layer, 3, { cx: 0.2, cy: 0.5 }, 1);
+		expect(full.scale).toBeCloseTo(3, 6);
+		expect(full.focus.cx).toBeCloseTo(0.2, 6);
+		expect(full.progress).toBe(1);
+		const none = resolveMonitorLayerTarget(layer, 3, { cx: 0.2, cy: 0.5 }, 0);
+		expect(none.scale).toBeCloseTo(2, 6);
+		expect(none.focus.cx).toBeCloseTo(0.25, 6);
 	});
 
 	it("never moves the view outside the monitor window", () => {
-		// Focus on the other monitor (0.9) while camera sits on monitor A (window 0..0.5)
-		const result = findDominantRegion([...monitors, cursorZoom(2000, 8000, 0.9)], 5000);
-		const scale = result.blendedScale ?? 1;
-		const focusX = result.region?.focus.cx ?? 0;
-		expect(focusX + 1 / (2 * scale)).toBeLessThanOrEqual(0.5 + 1e-6);
+		const layer = { focus: { cx: 0.25, cy: 0.5 }, scale: 2 };
+		const far = resolveMonitorLayerTarget(layer, 3, { cx: 0.9, cy: 0.5 }, 1);
+		expect(far.focus.cx + 1 / (2 * far.scale)).toBeLessThanOrEqual(0.5 + 1e-6);
+		const left = resolveMonitorLayerTarget(layer, 3, { cx: 0.0, cy: 0.5 }, 1);
+		expect(left.focus.cx - 1 / (2 * left.scale)).toBeGreaterThanOrEqual(0 - 1e-6);
 	});
 
-	it("blends smoothly while a zoom eases in", () => {
-		const regions = [...monitors, cursorZoom(2000, 8000, 0.2)];
+	it("eases in monotonically", () => {
+		const layer = { focus: { cx: 0.25, cy: 0.5 }, scale: 2 };
 		let previous = 0;
-		for (let t = 1000; t <= 5000; t += 100) {
-			const scale = findDominantRegion(regions, t).blendedScale ?? 0;
+		for (let i = 0; i <= 20; i += 1) {
+			const { scale } = resolveMonitorLayerTarget(layer, 3, { cx: 0.2, cy: 0.5 }, i / 20);
 			expect(scale).toBeGreaterThanOrEqual(previous - 1e-9);
 			previous = scale;
 		}
-		expect(previous).toBeCloseTo(3, 3);
 	});
 });

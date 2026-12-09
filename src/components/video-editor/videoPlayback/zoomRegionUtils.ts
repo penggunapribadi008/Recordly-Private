@@ -188,65 +188,56 @@ function getConnectedRegionHold(timeMs: number, connectedPairs: ConnectedRegionP
 }
 
 /**
- * Multi-monitor recordings: ordinary zoom regions (auto-zoom on the cursor, manual zooms) are
- * layered ON TOP of the monitor camera. Their depth is relative to the monitor view, so depth
- * 1.5x means 1.5x closer than the monitor fills the frame. The focus is kept inside the monitor
- * window so a zoom never shows the neighbouring monitor.
+ * Multi-monitor recordings: the monitor camera is the BASE view; ordinary zoom regions (the
+ * app's own cursor auto-zoom, manual zooms) run on top of it exactly like on a single monitor.
+ * Their depth is relative to the monitor view (1.5x = 1.5x closer than the monitor fills the
+ * frame). Callers feed `monitorLayer` to `resolveMonitorLayerTarget` after the usual cursor
+ * follow, so the focus stays inside the monitor window.
  */
-function layerZoomsOnMonitorCamera(
-	regions: ZoomRegion[],
-	timeMs: number,
-	camera: { region: ZoomRegion; scale: number },
-	options: DominantRegionOptions,
-) {
-	const base = {
-		region: camera.region,
-		strength: 1,
-		blendedScale: camera.scale,
-		transition: null,
-	};
+export type MonitorLayer = {
+	/** Center of the monitor window (0..1 of the wide video). */
+	focus: ZoomFocus;
+	/** How many monitors wide the video is, i.e. the scale at which one monitor fills the frame. */
+	scale: number;
+};
 
-	let best: { region: ZoomRegion; strength: number } | null = null;
-	for (const region of regions) {
-		if (region.monitorFollow) continue;
-		const strength = computeRegionStrength(region, timeMs, options);
-		if (strength <= 0) continue;
-		if (
-			!best ||
-			strength > best.strength ||
-			(strength === best.strength && region.startMs > best.region.startMs)
-		) {
-			best = { region, strength };
-		}
-	}
-	if (!best) {
-		return base;
-	}
+type DominantRegionResult = {
+	region: ZoomRegion | null;
+	strength: number;
+	blendedScale: number | null;
+	transition: ConnectedPanTransition | null;
+	/** Set when an ordinary zoom is layered on the monitor camera. */
+	monitorLayer?: MonitorLayer;
+	/** True while the camera glides between monitors; the window mask follows that path exactly. */
+	monitorGliding?: boolean;
+};
 
-	const targetScale = camera.scale * ZOOM_DEPTH_SCALES[best.region.depth];
-	const halfWindow = 1 / (2 * camera.scale);
-	const halfView = 1 / (2 * targetScale);
+/**
+ * Final camera target when a zoom is layered on the monitor camera. `zoomScale` must already be
+ * the TOTAL scale (monitor scale x relative depth) and `regionFocus` the focus after cursor follow.
+ */
+export function resolveMonitorLayerTarget(
+	layer: MonitorLayer,
+	zoomScale: number,
+	regionFocus: ZoomFocus,
+	strength: number,
+): { scale: number; focus: ZoomFocus; progress: number } {
+	const mix = clamp01(strength);
+	const halfWindow = 1 / (2 * layer.scale);
+	const halfView = 1 / (2 * Math.max(zoomScale, layer.scale));
 	const limit = Math.max(0, halfWindow - halfView);
-	const windowCx = camera.region.focus.cx;
-	const targetCx = Math.min(
-		windowCx + limit,
-		Math.max(windowCx - limit, best.region.focus.cx),
+	const clampedCx = Math.min(
+		layer.focus.cx + limit,
+		Math.max(layer.focus.cx - limit, regionFocus.cx),
 	);
-	const targetCy = clampFocusToScale(best.region.focus, targetScale).cy;
-	const mix = Math.min(1, Math.max(0, best.strength));
-
+	const clampedCy = clampFocusToScale(regionFocus, zoomScale).cy;
 	return {
-		region: {
-			...camera.region,
-			focus: {
-				cx: windowCx + (targetCx - windowCx) * mix,
-				cy: camera.region.focus.cy + (targetCy - camera.region.focus.cy) * mix,
-			},
-			mode: "manual" as const,
+		scale: layer.scale + (zoomScale - layer.scale) * mix,
+		focus: {
+			cx: layer.focus.cx + (clampedCx - layer.focus.cx) * mix,
+			cy: layer.focus.cy + (clampedCy - layer.focus.cy) * mix,
 		},
-		strength: 1,
-		blendedScale: camera.scale + (targetScale - camera.scale) * mix,
-		transition: null,
+		progress: 1,
 	};
 }
 
@@ -254,18 +245,44 @@ export function findDominantRegion(
 	regions: ZoomRegion[],
 	timeMs: number,
 	options: DominantRegionOptions = {},
-): {
-	region: ZoomRegion | null;
-	strength: number;
-	blendedScale: number | null;
-	transition: ConnectedPanTransition | null;
-} {
-	// Multi-monitor recordings: a dedicated camera path replaces the ordinary zoom regions.
+): DominantRegionResult {
+	// Multi-monitor recordings: a dedicated camera path is the base, ordinary zooms sit on top.
 	const monitorCamera = computeMonitorFollowCamera(regions, timeMs, options.monitorGeometry);
 	if (monitorCamera) {
-		return layerZoomsOnMonitorCamera(regions, timeMs, monitorCamera, options);
+		const overlay = findOrdinaryDominantRegion(
+			regions.filter((region) => !region.monitorFollow),
+			timeMs,
+			options,
+		);
+		if (overlay.region && overlay.strength > 0) {
+			// The ordinary focus was clamped for the RELATIVE depth, which would drag it toward
+			// the middle of the wide video. Hand back the original; callers clamp for the total scale.
+			const overlayId = overlay.region.id;
+			const original = regions.find((region) => region.id === overlayId);
+			return {
+				...overlay,
+				region: original ? { ...overlay.region, focus: original.focus } : overlay.region,
+				monitorLayer: { focus: monitorCamera.region.focus, scale: monitorCamera.scale },
+				monitorGliding: monitorCamera.gliding,
+			};
+		}
+		return {
+			region: monitorCamera.region,
+			strength: 1,
+			blendedScale: monitorCamera.scale,
+			transition: null,
+			monitorGliding: monitorCamera.gliding,
+		};
 	}
 
+	return findOrdinaryDominantRegion(regions, timeMs, options);
+}
+
+function findOrdinaryDominantRegion(
+	regions: ZoomRegion[],
+	timeMs: number,
+	options: DominantRegionOptions,
+): DominantRegionResult {
 	const connectedPairs = options.connectZooms ? getConnectedRegionPairs(regions) : [];
 
 	if (options.connectZooms) {

@@ -51,7 +51,10 @@ import {
 	makeMonitorGeometry,
 	withMonitorCursorScale,
 } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
-import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
+import {
+	findDominantRegion,
+	resolveMonitorLayerTarget,
+} from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
 	computeZoomTransform,
@@ -1671,7 +1674,7 @@ export class FrameRenderer {
 	private updateAnimationState(timeMs: number): number {
 		if (!this.cameraContainer || !this.layoutCache) return 0;
 
-		const { region, strength, blendedScale } = findDominantRegion(
+		const { region, strength, blendedScale, monitorLayer, monitorGliding } = findDominantRegion(
 			this.config.zoomRegions,
 			timeMs,
 			{
@@ -1699,7 +1702,9 @@ export class FrameRenderer {
 		let targetProgress = 0;
 
 		if (region && strength > 0) {
-			const zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+			let zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+			// Multi-monitor: depth is relative to the monitor view (total = monitor scale x depth).
+			if (monitorLayer) zoomScale *= monitorLayer.scale;
 
 			// Cursor follow: use cursor-follow camera for non-manual zoom regions
 			let regionFocus = region.focus;
@@ -1723,6 +1728,18 @@ export class FrameRenderer {
 			targetScaleFactor = zoomScale;
 			targetFocus = regionFocus;
 			targetProgress = strength;
+
+			if (monitorLayer) {
+				const layered = resolveMonitorLayerTarget(
+					monitorLayer,
+					zoomScale,
+					regionFocus,
+					strength,
+				);
+				targetScaleFactor = layered.scale;
+				targetFocus = layered.focus;
+				targetProgress = layered.progress;
+			}
 		}
 
 		const state = this.animationState;
@@ -1759,7 +1776,7 @@ export class FrameRenderer {
 
 		// Multi-monitor camera has its own glide and the window mask follows it exactly,
 		// so no spring on top (it would lag behind the mask and cut the picture).
-		if (this.config.zoomClassicMode || region?.monitorFollow) {
+		if (this.config.zoomClassicMode || monitorGliding) {
 			state.appliedScale = projectedTransform.scale;
 			state.x = projectedTransform.x;
 			state.y = projectedTransform.y;

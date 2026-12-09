@@ -119,7 +119,7 @@ import {
 	shouldSeekWebcamMedia,
 } from "./videoPlayback/webcamSync";
 import { makeMonitorGeometry, withMonitorCursorScale } from "./videoPlayback/monitorFollowCamera";
-import { findDominantRegion } from "./videoPlayback/zoomRegionUtils";
+import { findDominantRegion, resolveMonitorLayerTarget } from "./videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
 	computeZoomTransform,
@@ -2072,10 +2072,8 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					return;
 				}
 
-				const { region, strength, blendedScale } = findDominantRegion(
-					zoomRegionsRef.current,
-					currentTimeRef.current,
-					{
+				const { region, strength, blendedScale, monitorLayer, monitorGliding } =
+					findDominantRegion(zoomRegionsRef.current, currentTimeRef.current, {
 						connectZooms: connectZoomsRef.current,
 						zoomInDurationMs: zoomInDurationMsRef.current,
 						zoomOutDurationMs: zoomOutDurationMsRef.current,
@@ -2083,8 +2081,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 							stageSizeRef.current,
 							baseMaskRef.current,
 						),
-					},
-				);
+					});
 
 				const defaultFocus = DEFAULT_FOCUS;
 				let targetScaleFactor = 1;
@@ -2107,7 +2104,10 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					);
 				}
 				if (region && strength > 0 && !shouldShowUnzoomedView) {
-					const zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+					let zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+					// Multi-monitor: depth is relative to the monitor view, so the total scale is
+					// the monitor scale times the depth.
+					if (monitorLayer) zoomScale *= monitorLayer.scale;
 
 					// Cursor follow: use cursor-follow camera for non-manual zoom regions
 					let regionFocus = region.focus;
@@ -2130,6 +2130,18 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					targetScaleFactor = zoomScale;
 					targetFocus = regionFocus;
 					targetProgress = strength;
+
+					if (monitorLayer) {
+						const layered = resolveMonitorLayerTarget(
+							monitorLayer,
+							zoomScale,
+							regionFocus,
+							strength,
+						);
+						targetScaleFactor = layered.scale;
+						targetFocus = layered.focus;
+						targetProgress = layered.progress;
+					}
 				}
 
 				const state = animationStateRef.current;
@@ -2166,7 +2178,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					isPlayingRef.current &&
 					!isSeekingRef.current &&
 					!zoomClassicModeRef.current &&
-					!region?.monitorFollow;
+					!monitorGliding;
 
 				let appliedScale: number;
 				let appliedX: number;
@@ -2212,7 +2224,11 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 						cursorTelemetryRef.current,
 						timeMs,
 						baseMaskRef.current &&
-							withMonitorCursorScale(baseMaskRef.current, zoomRegionsRef.current, timeMs),
+							withMonitorCursorScale(
+								baseMaskRef.current,
+								zoomRegionsRef.current,
+								timeMs,
+							),
 						showCursorRef.current,
 						!isPlayingRef.current || isSeekingRef.current,
 					);

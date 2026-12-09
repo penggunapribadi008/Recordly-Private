@@ -122,7 +122,8 @@ export function useMonitorFollowZoom({
 		// Cursor auto-zoom runs on top of the monitor camera (depth is relative to the monitor view).
 		setAutoSuggestZoomsTrigger((value) => value + 1);
 		toast.success("The camera now follows the monitor your cursor is on.", {
-			description: "Edit or delete it in the zoom track. For a full-screen look set Padding to 0.",
+			description:
+				"Edit or delete it in the zoom track. For a full-screen look set Padding to 0.",
 			duration: 8000,
 		});
 	}, [

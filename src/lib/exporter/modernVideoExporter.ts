@@ -41,7 +41,10 @@ import {
 	getMonitorFollowCursorDivisor,
 	makeMonitorGeometry,
 } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
-import { findDominantRegion } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
+import {
+	findDominantRegion,
+	resolveMonitorLayerTarget,
+} from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import { computeZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import {
 	getWebcamCornerRadiusPx,
@@ -2149,17 +2152,20 @@ export class ModernVideoExporter {
 
 		for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
 			const timeMs = frameIndex * frameDurationMs;
-			const { region, strength, blendedScale } = findDominantRegion(zoomRegions, timeMs, {
-				connectZooms: this.config.connectZooms,
-				monitorGeometry: makeMonitorGeometry(stageSize, baseMask),
-			});
+			const { region, strength, blendedScale, monitorLayer, monitorGliding } =
+				findDominantRegion(zoomRegions, timeMs, {
+					connectZooms: this.config.connectZooms,
+					monitorGeometry: makeMonitorGeometry(stageSize, baseMask),
+				});
 
 			let targetScale = 1;
 			let targetFocus = DEFAULT_FOCUS;
 			let targetProgress = 0;
 
 			if (region && strength > 0) {
-				const zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+				let zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
+				// Multi-monitor: depth is relative to the monitor view (total = monitor scale x depth).
+				if (monitorLayer) zoomScale *= monitorLayer.scale;
 				let regionFocus = region.focus;
 				if (
 					!this.config.zoomClassicMode &&
@@ -2180,6 +2186,18 @@ export class ModernVideoExporter {
 				targetScale = zoomScale;
 				targetFocus = regionFocus;
 				targetProgress = strength;
+
+				if (monitorLayer) {
+					const layered = resolveMonitorLayerTarget(
+						monitorLayer,
+						zoomScale,
+						regionFocus,
+						strength,
+					);
+					targetScale = layered.scale;
+					targetFocus = layered.focus;
+					targetProgress = layered.progress;
+				}
 			}
 
 			const projectedTransform = computeZoomTransform({
@@ -2196,7 +2214,7 @@ export class ModernVideoExporter {
 
 			// Multi-monitor camera has its own glide and the window mask follows it exactly,
 			// so no spring on top (it would lag behind the mask and cut the picture).
-			if (this.config.zoomClassicMode || region?.monitorFollow) {
+			if (this.config.zoomClassicMode || monitorGliding) {
 				appliedScale = projectedTransform.scale;
 				appliedX = projectedTransform.x;
 				appliedY = projectedTransform.y;
