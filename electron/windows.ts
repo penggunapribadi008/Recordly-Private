@@ -219,6 +219,8 @@ function applyHudOverlayBounds() {
 		return;
 	}
 	hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	// Resizing (e.g. when the webcam preview opens) must never leave the HUD capturable.
+	applyHudOverlayCaptureProtectionToWindow(hudOverlayWindow, hudOverlayHiddenFromCapture);
 
 	positionUpdateToastWindow();
 	if (!hudOverlayWindow.isVisible()) {

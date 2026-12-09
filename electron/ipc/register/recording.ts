@@ -623,6 +623,8 @@ export function registerRecordingHandlers(
 					});
 
 					await waitForWindowsCaptureStart(wcProc);
+					// Capture is now running: make sure the HUD and webcam preview stay out of it.
+					reassertHudOverlayCaptureProtection();
 					const videoStartedAtMs = Date.now();
 					startNativeVideoClock(videoStartedAtMs);
 					await multiDisplay?.finishStart(videoStartedAtMs);

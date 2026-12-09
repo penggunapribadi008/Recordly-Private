@@ -4,6 +4,8 @@ import {
 	buildInteractionZoomSuggestions,
 	CLICK_CLUSTER_MERGE_GAP_MS,
 	CLICK_CLUSTER_PAD_MS,
+	detectCircleGestures,
+	MIN_SUGGESTED_ZOOM_DURATION_MS,
 	shouldAutoApplyFreshRecordingZoomsForSource,
 } from "./zoomSuggestionUtils";
 
@@ -26,6 +28,14 @@ function withMoves(clicks: CursorTelemetryPoint[], totalMs: number): CursorTelem
 }
 
 const TOTAL_MS = 30_000;
+
+/** Region end for a cluster: click window, but never shorter than the minimum zoom length. */
+function expectedEnd(firstClickMs: number, lastClickMs: number) {
+	return Math.max(
+		lastClickMs + CLICK_CLUSTER_PAD_MS,
+		firstClickMs - CLICK_CLUSTER_PAD_MS + MIN_SUGGESTED_ZOOM_DURATION_MS,
+	);
+}
 
 describe("shouldAutoApplyFreshRecordingZoomsForSource", () => {
 	it("allows automatic fresh-recording zooms for landscape captures", () => {
@@ -62,7 +72,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 
 		const [s] = result.suggestions;
 		expect(s.start).toBe(5_000 - CLICK_CLUSTER_PAD_MS);
-		expect(s.end).toBe(5_000 + CLICK_CLUSTER_PAD_MS);
+		expect(s.end).toBe(expectedEnd(5_000, 5_000));
 	});
 
 	it("accepts a single explicit click sample without needing surrounding moves", () => {
@@ -91,10 +101,10 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 
 		const [suggestion] = result.suggestions;
 		expect(suggestion.start).toBe(5_000 - CLICK_CLUSTER_PAD_MS);
-		expect(suggestion.end).toBe(5_000 + CLICK_CLUSTER_PAD_MS);
+		expect(suggestion.end).toBe(expectedEnd(5_000, 5_000));
 	});
 
-	it("merges two clicks within 2500ms into one zoom track", () => {
+	it("merges two clicks within the merge gap into one zoom track", () => {
 		const telemetry = withMoves(
 			[makeClick(4_000), makeClick(4_000 + CLICK_CLUSTER_MERGE_GAP_MS - 1)],
 			TOTAL_MS,
@@ -112,10 +122,10 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const [s] = result.suggestions;
 		const lastClickMs = 4_000 + CLICK_CLUSTER_MERGE_GAP_MS - 1;
 		expect(s.start).toBe(4_000 - CLICK_CLUSTER_PAD_MS);
-		expect(s.end).toBe(lastClickMs + CLICK_CLUSTER_PAD_MS);
+		expect(s.end).toBe(expectedEnd(4_000, lastClickMs));
 	});
 
-	it("splits two clicks more than 2500ms apart into separate zoom tracks", () => {
+	it("splits two clicks more than the merge gap apart into separate zoom tracks", () => {
 		const click1 = 3_000;
 		const click2 = 3_000 + CLICK_CLUSTER_MERGE_GAP_MS + 1; // just outside the merge gap
 
@@ -132,12 +142,12 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 
 		const [a, b] = result.suggestions;
 		expect(a.start).toBe(click1 - CLICK_CLUSTER_PAD_MS);
-		expect(a.end).toBe(click1 + CLICK_CLUSTER_PAD_MS);
+		expect(a.end).toBe(expectedEnd(click1, click1));
 		expect(b.start).toBe(click2 - CLICK_CLUSTER_PAD_MS);
-		expect(b.end).toBe(click2 + CLICK_CLUSTER_PAD_MS);
+		expect(b.end).toBe(expectedEnd(click2, click2));
 	});
 
-	it("chains multiple clicks: 3 in a row within 2500ms each become one track", () => {
+	it("chains multiple clicks: 3 in a row within the merge gap each become one track", () => {
 		// click at 0, 2000, 4000 — each gap is 2000ms < 2500ms
 		const telemetry = withMoves([makeClick(0), makeClick(2_000), makeClick(4_000)], TOTAL_MS);
 
@@ -152,7 +162,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 
 		const [s] = result.suggestions;
 		expect(s.start).toBe(0); // clamped to 0 (would be -500)
-		expect(s.end).toBe(4_000 + CLICK_CLUSTER_PAD_MS);
+		expect(s.end).toBe(expectedEnd(0, 4_000));
 	});
 
 	it("returns no-interactions when there are no click telemetry points", () => {
@@ -217,5 +227,61 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const [s] = result.suggestions;
 		expect(s.start).toBeGreaterThanOrEqual(0);
 		expect(s.end).toBeLessThanOrEqual(1_000);
+	});
+});
+
+function circleMoves(startMs: number, loops: number, radius = 0.04, cx = 0.5, cy = 0.5) {
+	const points: CursorTelemetryPoint[] = [];
+	const steps = Math.round(loops * 36);
+	for (let i = 0; i <= steps; i += 1) {
+		const angle = (i / 36) * 2 * Math.PI;
+		points.push(
+			makeMove(
+				startMs + i * 25,
+				cx + Math.cos(angle) * radius,
+				cy + Math.sin(angle) * radius,
+			),
+		);
+	}
+	return points;
+}
+
+describe("detectCircleGestures", () => {
+	it("detects a cursor swirling in circles", () => {
+		const gestures = detectCircleGestures([makeMove(0, 0.2, 0.2), ...circleMoves(1_000, 2)]);
+		expect(gestures).toHaveLength(1);
+		expect(gestures[0].focus.cx).toBeCloseTo(0.5, 1);
+		expect(gestures[0].focus.cy).toBeCloseTo(0.5, 1);
+	});
+
+	it("ignores a straight move across the screen", () => {
+		const line = Array.from({ length: 80 }, (_, i) => makeMove(i * 25, 0.1 + i * 0.01, 0.5));
+		expect(detectCircleGestures(line)).toHaveLength(0);
+	});
+
+	it("ignores shaking back and forth", () => {
+		const shake = Array.from({ length: 80 }, (_, i) =>
+			makeMove(i * 25, 0.5 + (i % 2 === 0 ? 0.03 : -0.03), 0.5),
+		);
+		expect(detectCircleGestures(shake)).toHaveLength(0);
+	});
+
+	it("turns a swirl into a zoom suggestion, and a plain wander into none", () => {
+		const swirl = buildInteractionZoomSuggestions({
+			cursorTelemetry: [makeMove(0), ...circleMoves(5_000, 2), makeMove(TOTAL_MS)],
+			totalMs: TOTAL_MS,
+			defaultDurationMs: 3_000,
+		});
+		expect(swirl.status).toBe("ok");
+		expect(swirl.suggestions[0].focus.cx).toBeCloseTo(0.5, 1);
+
+		const wander = buildInteractionZoomSuggestions({
+			cursorTelemetry: Array.from({ length: 80 }, (_, i) =>
+				makeMove(i * 100, 0.1 + i * 0.01, 0.5),
+			),
+			totalMs: TOTAL_MS,
+			defaultDurationMs: 3_000,
+		});
+		expect(wander.suggestions).toHaveLength(0);
 	});
 });
