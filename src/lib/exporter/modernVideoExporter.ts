@@ -1512,6 +1512,10 @@ export class ModernVideoExporter {
 		effectiveDurationSec: number,
 	): string[] {
 		const reasons: string[] = [];
+		// The native compositor cannot clip to one monitor, so use the frame renderer.
+		if (this.config.zoomRegions?.some((region) => region.monitorFollow)) {
+			reasons.push("monitor-follow-camera");
+		}
 		if (
 			typeof window === "undefined" ||
 			!window.electronAPI?.nativeStaticLayoutExport ||

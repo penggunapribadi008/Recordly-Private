@@ -1,3 +1,4 @@
+import { updateMonitorWindowMask } from "@/components/video-editor/videoPlayback/monitorWindowMask";
 import { Application, BlurFilter, Container, Graphics, Rectangle, Sprite, Texture } from "pixi.js";
 import { MotionBlurFilter } from "pixi-filters/motion-blur";
 import { ZoomBlurFilter } from "pixi-filters/zoom-blur";
@@ -3353,6 +3354,14 @@ export class FrameRenderer {
 			},
 		);
 
+		if (this.cameraContainer) {
+			updateMonitorWindowMask(
+				this.cameraContainer,
+				this.config.zoomRegions,
+				timeMs,
+				this.layoutCache.maskRect,
+			);
+		}
 		let targetScaleFactor = 1;
 		let targetFocus = { ...DEFAULT_FOCUS };
 		let targetProgress = 0;

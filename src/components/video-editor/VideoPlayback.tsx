@@ -1,3 +1,4 @@
+import { updateMonitorWindowMask } from "./videoPlayback/monitorWindowMask";
 import { Application, Container, Graphics, Rectangle, Sprite, Texture, VideoSource } from "pixi.js";
 import { MotionBlurFilter } from "pixi-filters/motion-blur";
 import { ZoomBlurFilter } from "pixi-filters/zoom-blur";
@@ -2096,6 +2097,15 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				const hasSelectedZoom = selectedId !== null;
 				const shouldShowUnzoomedView = hasSelectedZoom && !isPlayingRef.current;
 
+				if (cameraContainerRef.current) {
+					updateMonitorWindowMask(
+						cameraContainerRef.current,
+						zoomRegionsRef.current,
+						currentTimeRef.current,
+						baseMaskRef.current,
+						!shouldShowUnzoomedView,
+					);
+				}
 				if (region && strength > 0 && !shouldShowUnzoomedView) {
 					const zoomScale = blendedScale ?? ZOOM_DEPTH_SCALES[region.depth];
 

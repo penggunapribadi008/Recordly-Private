@@ -77,13 +77,14 @@ export function getMonitorFillScale(baseScale: number, geometry?: MonitorFollowG
 
 type FollowStop = { region: ZoomRegion; scale: number; focus: ZoomFocus };
 
-function getFollowStops(regions: ZoomRegion[], geometry?: MonitorFollowGeometry): FollowStop[] {
+function getFollowStops(regions: ZoomRegion[]): FollowStop[] {
 	return regions
 		.filter((region) => region.monitorFollow)
 		.sort((a, b) => a.startMs - b.startMs)
 		.map((region) => ({
 			region,
-			scale: getMonitorFillScale(region.monitorFollow?.scale ?? 1, geometry),
+			// Not enlarged to fill the frame: padding and background stay visible.
+			scale: region.monitorFollow?.scale ?? 1,
 			focus: region.focus,
 		}));
 }
@@ -121,9 +122,9 @@ export function getMonitorFollowGlides(
 export function computeMonitorFollowCamera(
 	regions: ZoomRegion[],
 	timeMs: number,
-	geometry?: MonitorFollowGeometry,
+	_geometry?: MonitorFollowGeometry,
 ): { region: ZoomRegion; scale: number } | null {
-	const stops = getFollowStops(regions, geometry);
+	const stops = getFollowStops(regions);
 	if (stops.length === 0) {
 		return null;
 	}

@@ -105,7 +105,8 @@ describe("fitting one monitor to the frame", () => {
 
 	it("is used by the camera and ignores invalid geometry", () => {
 		const camera = computeMonitorFollowCamera(regions, 0, geometry);
-		expect(camera?.scale).toBeCloseTo((1600 * 2 * 1.004) / 1472, 6);
+		// The camera keeps the stored scale so the background stays visible around the monitor.
+		expect(camera?.scale).toBe(2);
 		expect(makeMonitorGeometry({ width: 0, height: 900 }, { width: 10, height: 10 })).toBeUndefined();
 		expect(makeMonitorGeometry(null, { width: 10, height: 10 })).toBeUndefined();
 	});
