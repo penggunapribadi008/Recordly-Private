@@ -5,6 +5,7 @@ import {
 	CLICK_CLUSTER_MERGE_GAP_MS,
 	CLICK_CLUSTER_PAD_MS,
 	detectCircleGestures,
+	MAX_SUGGESTED_ZOOM_DURATION_MS,
 	MIN_SUGGESTED_ZOOM_DURATION_MS,
 	shouldAutoApplyFreshRecordingZoomsForSource,
 } from "./zoomSuggestionUtils";
@@ -283,5 +284,22 @@ describe("detectCircleGestures", () => {
 			defaultDurationMs: 3_000,
 		});
 		expect(wander.suggestions).toHaveLength(0);
+	});
+});
+
+describe("zoom length limits", () => {
+	it("never suggests a zoom longer than the maximum", () => {
+		const clicks = Array.from({ length: 12 }, (_, i) => makeClick(2_000 + i * 2_500));
+		const result = buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves(clicks, TOTAL_MS),
+			totalMs: TOTAL_MS,
+			defaultDurationMs: 3_000,
+		});
+		expect(result.suggestions.length).toBeGreaterThan(1);
+		for (const s of result.suggestions) {
+			expect(s.end - s.start).toBeLessThanOrEqual(
+				MAX_SUGGESTED_ZOOM_DURATION_MS + 2 * CLICK_CLUSTER_PAD_MS,
+			);
+		}
 	});
 });

@@ -72,3 +72,29 @@ describe("cursor zoom layered on the monitor camera", () => {
 		}
 	});
 });
+
+describe("cursor zoom around monitor glides", () => {
+	const twoMonitors = [stop("a", 0, 10000, 0.25), stop("b", 10000, 20000, 0.75)];
+	// Glide into monitor B runs 9720..10520 (800ms, 35% lead).
+
+	it("is fully zoomed out before the camera starts to glide", () => {
+		const zoom = cursorZoom(7000, 12000, 0.2);
+		for (let t = 9400; t <= 10700; t += 50) {
+			const result = findDominantRegion([...twoMonitors, zoom], t);
+			expect(result.monitorLayer).toBeUndefined();
+		}
+	});
+
+	it("still zooms before the glide and again after it", () => {
+		const zoom = cursorZoom(6000, 14000, 0.2);
+		expect(findDominantRegion([...twoMonitors, zoom], 8000).monitorLayer).toBeDefined();
+		expect(findDominantRegion([...twoMonitors, zoom], 13000).monitorLayer).toBeDefined();
+	});
+
+	it("drops a zoom that would only be a sliver around the glide", () => {
+		const zoom = cursorZoom(9500, 10300, 0.2);
+		for (let t = 8500; t <= 11500; t += 100) {
+			expect(findDominantRegion([...twoMonitors, zoom], t).monitorLayer).toBeUndefined();
+		}
+	});
+});

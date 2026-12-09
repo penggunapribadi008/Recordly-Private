@@ -2193,6 +2193,7 @@ export class ModernVideoExporter {
 						zoomScale,
 						regionFocus,
 						strength,
+						cursorFollowCamera,
 					);
 					targetScale = layered.scale;
 					targetFocus = layered.focus;

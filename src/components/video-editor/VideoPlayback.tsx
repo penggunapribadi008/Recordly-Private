@@ -118,7 +118,11 @@ import {
 	isWebcamMediaSynchronized,
 	shouldSeekWebcamMedia,
 } from "./videoPlayback/webcamSync";
-import { makeMonitorGeometry, withMonitorCursorScale } from "./videoPlayback/monitorFollowCamera";
+import {
+	computeMonitorFollowCamera,
+	makeMonitorGeometry,
+	withMonitorCursorScale,
+} from "./videoPlayback/monitorFollowCamera";
 import { findDominantRegion, resolveMonitorLayerTarget } from "./videoPlayback/zoomRegionUtils";
 import {
 	applyZoomTransform,
@@ -860,7 +864,17 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					widthPercent: webcamWidth,
 					heightPercent: webcamHeight,
 					margin: scaledMargin,
-					zoomScale,
+					// Multi-monitor: the camera already sits at the monitor scale (e.g. 2x). Measure
+					// the zoom from there so the webcam keeps its single-monitor size.
+					zoomScale:
+						zoomScale /
+						Math.max(
+							1,
+							computeMonitorFollowCamera(
+								zoomRegionsRef.current,
+								currentTimeRef.current,
+							)?.scale ?? 1,
+						),
 					reactToZoom: webcamReactToZoom,
 				});
 				const scaledRadius = getWebcamCornerRadiusPx(
@@ -2137,6 +2151,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 							zoomScale,
 							regionFocus,
 							strength,
+							cursorFollowCameraRef.current,
 						);
 						targetScaleFactor = layered.scale;
 						targetFocus = layered.focus;

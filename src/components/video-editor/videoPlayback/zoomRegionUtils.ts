@@ -7,7 +7,11 @@ import {
 } from "./constants";
 import { clampFocusToScale } from "./focusUtils";
 import { clamp01, easeOutZoom } from "./mathUtils";
-import { computeMonitorFollowCamera, type MonitorFollowGeometry } from "./monitorFollowCamera";
+import {
+	computeMonitorFollowCamera,
+	getMonitorFollowGlides,
+	type MonitorFollowGeometry,
+} from "./monitorFollowCamera";
 
 const CHAINED_ZOOM_PAN_GAP_MS = 1350;
 const CONNECTED_ZOOM_PAN_DURATION_MS = 1000;
@@ -194,6 +198,66 @@ function getConnectedRegionHold(timeMs: number, connectedPairs: ConnectedRegionP
  * frame). Callers feed `monitorLayer` to `resolveMonitorLayerTarget` after the usual cursor
  * follow, so the focus stays inside the monitor window.
  */
+/** Zoom animation lengths used for cursor zooms on top of the monitor camera (snappier). */
+const MONITOR_LAYER_ZOOM_IN_MS = 900;
+const MONITOR_LAYER_ZOOM_OUT_MS = 700;
+/** The zoom must be fully out this long before the camera starts gliding to another monitor. */
+const MONITOR_GLIDE_CLEARANCE_BEFORE_MS = 350;
+const MONITOR_GLIDE_CLEARANCE_AFTER_MS = 150;
+/** Pieces of a zoom that is cut by a glide are dropped when shorter than this. */
+const MIN_ZOOM_PIECE_MS = 1200;
+
+/**
+ * Cursor zooms never run while the camera glides to another monitor: a zoom that would overlap
+ * the glide is cut so it is fully zoomed out before the glide starts, and the part after the glide
+ * starts again once the camera has arrived.
+ */
+function trimZoomsAroundMonitorGlides(
+	overlays: ZoomRegion[],
+	glides: Array<{ startMs: number; endMs: number }>,
+	zoomOutDurationMs: number,
+): ZoomRegion[] {
+	const forbidden = glides
+		.filter((glide) => Number.isFinite(glide.startMs) && Number.isFinite(glide.endMs))
+		.map((glide) => ({
+			start: glide.startMs - MONITOR_GLIDE_CLEARANCE_BEFORE_MS,
+			end: glide.endMs + MONITOR_GLIDE_CLEARANCE_AFTER_MS,
+		}));
+	if (forbidden.length === 0) return overlays;
+
+	// First/last moment a region has any strength (see computeRegionStrength).
+	const firstMs = (region: ZoomRegion) =>
+		region.startMs + ZOOM_IN_OVERLAP_MS - ZOOM_IN_TRANSITION_WINDOW_MS + ZOOM_ANIMATION_LEAD_MS;
+	const lastMs = (region: ZoomRegion) =>
+		region.endMs - ZOOM_OUT_EARLY_START_MS + zoomOutDurationMs + ZOOM_ANIMATION_LEAD_MS;
+
+	let pieces = overlays;
+	for (const window of forbidden) {
+		const next: ZoomRegion[] = [];
+		for (const piece of pieces) {
+			if (lastMs(piece) <= window.start || firstMs(piece) >= window.end) {
+				next.push(piece);
+				continue;
+			}
+			const leftEnd =
+				window.start - zoomOutDurationMs + ZOOM_OUT_EARLY_START_MS - ZOOM_ANIMATION_LEAD_MS;
+			if (leftEnd - piece.startMs >= MIN_ZOOM_PIECE_MS) {
+				next.push({ ...piece, endMs: leftEnd });
+			}
+			const rightStart =
+				window.end -
+				ZOOM_IN_OVERLAP_MS +
+				ZOOM_IN_TRANSITION_WINDOW_MS -
+				ZOOM_ANIMATION_LEAD_MS;
+			if (piece.endMs - rightStart >= MIN_ZOOM_PIECE_MS) {
+				next.push({ ...piece, startMs: rightStart });
+			}
+		}
+		pieces = next;
+	}
+	return pieces;
+}
+
 export type MonitorLayer = {
 	/** Center of the monitor window (0..1 of the wide video). */
 	focus: ZoomFocus;
@@ -221,6 +285,13 @@ export function resolveMonitorLayerTarget(
 	zoomScale: number,
 	regionFocus: ZoomFocus,
 	strength: number,
+	/** Cursor-follow state: told where the camera really is so it does not run off the window. */
+	cursorState?: {
+		focusX: number;
+		focusY: number;
+		frozenFocusX: number;
+		frozenFocusY: number;
+	},
 ): { scale: number; focus: ZoomFocus; progress: number } {
 	const mix = clamp01(strength);
 	const halfWindow = 1 / (2 * layer.scale);
@@ -231,6 +302,10 @@ export function resolveMonitorLayerTarget(
 		Math.max(layer.focus.cx - limit, regionFocus.cx),
 	);
 	const clampedCy = clampFocusToScale(regionFocus, zoomScale).cy;
+	if (cursorState) {
+		cursorState.focusX = cursorState.frozenFocusX = clampedCx;
+		cursorState.focusY = cursorState.frozenFocusY = clampedCy;
+	}
 	return {
 		scale: layer.scale + (zoomScale - layer.scale) * mix,
 		focus: {
@@ -249,10 +324,25 @@ export function findDominantRegion(
 	// Multi-monitor recordings: a dedicated camera path is the base, ordinary zooms sit on top.
 	const monitorCamera = computeMonitorFollowCamera(regions, timeMs, options.monitorGeometry);
 	if (monitorCamera) {
+		const zoomOutDurationMs = Math.min(
+			options.zoomOutDurationMs ?? TRANSITION_WINDOW_MS,
+			MONITOR_LAYER_ZOOM_OUT_MS,
+		);
 		const overlay = findOrdinaryDominantRegion(
-			regions.filter((region) => !region.monitorFollow),
+			trimZoomsAroundMonitorGlides(
+				regions.filter((region) => !region.monitorFollow),
+				getMonitorFollowGlides(regions),
+				zoomOutDurationMs,
+			),
 			timeMs,
-			options,
+			{
+				...options,
+				zoomInDurationMs: Math.min(
+					options.zoomInDurationMs ?? ZOOM_IN_TRANSITION_WINDOW_MS,
+					MONITOR_LAYER_ZOOM_IN_MS,
+				),
+				zoomOutDurationMs,
+			},
 		);
 		if (overlay.region && overlay.strength > 0) {
 			// The ordinary focus was clamped for the RELATIVE depth, which would drag it toward

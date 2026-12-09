@@ -71,11 +71,13 @@ export function shouldAutoApplyFreshRecordingZoomsForSource(
  * Max gap between consecutive clicks before they are split into separate zoom clusters. Long
  * enough that moving the cursor to the next click keeps the zoom instead of zooming out and in.
  */
-export const CLICK_CLUSTER_MERGE_GAP_MS = 4500;
+export const CLICK_CLUSTER_MERGE_GAP_MS = 3500;
 /** Padding added before the first click and after the last click in a cluster. */
 export const CLICK_CLUSTER_PAD_MS = 500;
 /** A suggested zoom is never shorter than this, so a lone click is not a zoom-in/zoom-out blip. */
-export const MIN_SUGGESTED_ZOOM_DURATION_MS = 1800;
+export const MIN_SUGGESTED_ZOOM_DURATION_MS = 2400;
+/** One zoom never runs longer than this, however many clicks chain together. */
+export const MAX_SUGGESTED_ZOOM_DURATION_MS = 6000;
 
 /** Circle gesture (cursor swirled around to point something out). */
 const CIRCLE_MIN_TURN_RAD = 1.75 * Math.PI;
@@ -342,7 +344,10 @@ function buildClickClusters(
 		const click = sorted[i];
 		const gap = click.centerTimeMs - clusterEnd;
 
-		if (gap <= mergeGapMs) {
+		if (
+			gap <= mergeGapMs &&
+			click.centerTimeMs - clusterStart <= MAX_SUGGESTED_ZOOM_DURATION_MS
+		) {
 			// Extend current cluster
 			clusterEnd = Math.max(clusterEnd, click.centerTimeMs);
 			if (click.strength > bestStrength) {

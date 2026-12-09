@@ -48,6 +48,7 @@ import {
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { getWebcamMediaTargetTimeSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import {
+	computeMonitorFollowCamera,
 	makeMonitorGeometry,
 	withMonitorCursorScale,
 } from "@/components/video-editor/videoPlayback/monitorFollowCamera";
@@ -267,6 +268,8 @@ export class FrameRenderer {
 	private cleanupBackgroundSource: (() => void) | null = null;
 	private config: FrameRenderConfig;
 	private animationState: AnimationState;
+	/** Scale at which the multi-monitor camera fills the frame with one monitor (1 otherwise). */
+	private monitorBaseScale = 1;
 	private motionBlurState: MotionBlurState;
 	private layoutCache: LayoutCache | null = null;
 	private currentVideoTime = 0;
@@ -1674,6 +1677,10 @@ export class FrameRenderer {
 	private updateAnimationState(timeMs: number): number {
 		if (!this.cameraContainer || !this.layoutCache) return 0;
 
+		this.monitorBaseScale = Math.max(
+			1,
+			computeMonitorFollowCamera(this.config.zoomRegions, timeMs)?.scale ?? 1,
+		);
 		const { region, strength, blendedScale, monitorLayer, monitorGliding } = findDominantRegion(
 			this.config.zoomRegions,
 			timeMs,
@@ -1735,6 +1742,7 @@ export class FrameRenderer {
 					zoomScale,
 					regionFocus,
 					strength,
+					this.cursorFollowCamera,
 				);
 				targetScaleFactor = layered.scale;
 				targetFocus = layered.focus;
@@ -2124,7 +2132,7 @@ export class FrameRenderer {
 			widthPercent,
 			heightPercent,
 			margin,
-			zoomScale: this.animationState.appliedScale || 1,
+			zoomScale: (this.animationState.appliedScale || 1) / this.monitorBaseScale,
 			reactToZoom: webcam.reactToZoom ?? true,
 		});
 		const { x, y } = getWebcamOverlayPosition({
