@@ -158,3 +158,43 @@ describe("timeline model", () => {
 		expect(resolveDropRowId("unknown", "row-audio-1", items)).toBe("row-audio-1");
 	});
 });
+
+describe("hidden multi-monitor camera regions", () => {
+	const monitor = {
+		id: "m1",
+		startMs: 0,
+		endMs: 20_000,
+		depth: 4 as const,
+		focus: { cx: 0.25, cy: 0.5 },
+		mode: "manual" as const,
+		monitorFollow: { scale: 2, transitionMs: 800 },
+	};
+	const zoom = {
+		id: "z1",
+		startMs: 2_000,
+		endMs: 5_000,
+		depth: 2 as const,
+		focus: { cx: 0.2, cy: 0.5 },
+		mode: "auto" as const,
+	};
+
+	it("are not shown as timeline items and are renumbered without them", () => {
+		const items = buildTimelineItems({
+			zoomRegions: [monitor, zoom],
+			clipRegions: [],
+			annotationRegions: [],
+			audioRegions: [],
+		}).filter((item) => item.variant === "zoom");
+		expect(items.map((item) => item.id)).toEqual(["z1"]);
+		expect(items[0].label).toBe("Zoom 1");
+	});
+
+	it("do not block moving or resizing zooms", () => {
+		const spans = buildAllRegionSpans({
+			zoomRegions: [monitor, zoom],
+			clipRegions: [],
+			audioRegions: [],
+		});
+		expect(spans.map((span) => span.id)).toEqual(["z1"]);
+	});
+});

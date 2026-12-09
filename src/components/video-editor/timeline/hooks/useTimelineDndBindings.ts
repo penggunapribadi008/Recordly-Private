@@ -111,7 +111,10 @@ export function useTimelineDndBindings({
 					return spansOverlap(newSpan, { start: region.startMs, end: region.endMs });
 				});
 
-			if (itemKind === "zoom") return checkOverlap(zoomRegions);
+			// The hidden multi-monitor camera spans the whole timeline; zooms sit on top of it.
+			if (itemKind === "zoom") {
+				return checkOverlap(zoomRegions.filter((region) => !region.monitorFollow));
+			}
 			if (itemKind === "trim") return checkOverlap(trimRegions);
 			if (itemKind === "clip") return checkOverlap(clipRegions);
 			if (itemKind === "speed") return checkOverlap(speedRegions);
