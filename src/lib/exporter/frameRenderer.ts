@@ -1757,7 +1757,9 @@ export class FrameRenderer {
 			massMultiplier: this.config.cameraSpringMassMultiplier,
 		});
 
-		if (this.config.zoomClassicMode) {
+		// Multi-monitor camera has its own glide and the window mask follows it exactly,
+		// so no spring on top (it would lag behind the mask and cut the picture).
+		if (this.config.zoomClassicMode || region?.monitorFollow) {
 			state.appliedScale = projectedTransform.scale;
 			state.x = projectedTransform.x;
 			state.y = projectedTransform.y;

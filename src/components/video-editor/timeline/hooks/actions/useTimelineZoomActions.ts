@@ -59,7 +59,10 @@ export function useTimelineZoomActions({
 				return false;
 			}
 
-			const sorted = [...zoomRegions].sort((a, b) => a.startMs - b.startMs);
+			// Monitor-camera regions span the whole timeline; zooms are layered on top of them.
+			const sorted = zoomRegions
+				.filter((region) => !region.monitorFollow)
+				.sort((a, b) => a.startMs - b.startMs);
 			const nextRegion = sorted.find((region) => region.startMs > startPos);
 			const gapToNextClipEdge = activeClip.endMs - startPos;
 			const gapToNextRegion = nextRegion ? nextRegion.startMs - startPos : gapToNextClipEdge;
@@ -142,6 +145,7 @@ export function useTimelineZoomActions({
 			totalMs,
 			defaultDurationMs: defaultDuration,
 			reservedSpans: zoomRegions
+				.filter((region) => !region.monitorFollow)
 				.map((region) => ({ start: region.startMs, end: region.endMs }))
 				.sort((a, b) => a.start - b.start),
 		});

@@ -2159,8 +2159,14 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					dampingMultiplier: cameraSpringDampingMultiplierRef.current,
 					massMultiplier: cameraSpringMassMultiplierRef.current,
 				});
+				// The multi-monitor camera already glides on its own bell curve and the window
+				// mask follows that exact path. A spring on top lags behind the mask, which
+				// cuts off the picture while playing (frame by frame looks fine).
 				const useSpring =
-					isPlayingRef.current && !isSeekingRef.current && !zoomClassicModeRef.current;
+					isPlayingRef.current &&
+					!isSeekingRef.current &&
+					!zoomClassicModeRef.current &&
+					!region?.monitorFollow;
 
 				let appliedScale: number;
 				let appliedX: number;

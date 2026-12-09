@@ -29,6 +29,8 @@ interface UseMonitorFollowZoomParams {
 	normalizedCursorTelemetry: CursorTelemetryPoint[];
 	zoomRegions: ZoomRegion[];
 	setZoomRegions: Dispatch<SetStateAction<ZoomRegion[]>>;
+	/** Asks the timeline for cursor-based zoom suggestions, layered on top of the monitor camera. */
+	setAutoSuggestZoomsTrigger: Dispatch<SetStateAction<number>>;
 	nextZoomIdRef: MutableRefObject<number>;
 	autoSuggestedVideoPathRef: MutableRefObject<string | null>;
 	pendingFreshRecordingAutoZoomPathRef: MutableRefObject<string | null>;
@@ -48,6 +50,7 @@ export function useMonitorFollowZoom({
 	normalizedCursorTelemetry,
 	zoomRegions,
 	setZoomRegions,
+	setAutoSuggestZoomsTrigger,
 	nextZoomIdRef,
 	autoSuggestedVideoPathRef,
 	pendingFreshRecordingAutoZoomPathRef,
@@ -116,12 +119,15 @@ export function useMonitorFollowZoom({
 		autoSuggestedVideoPathRef.current = videoPath;
 		pendingFreshRecordingAutoZoomPathRef.current = null;
 		setZoomRegions(regions);
+		// Cursor auto-zoom runs on top of the monitor camera (depth is relative to the monitor view).
+		setAutoSuggestZoomsTrigger((value) => value + 1);
 		toast.success("The camera now follows the monitor your cursor is on.", {
 			description: "Edit or delete it in the zoom track. For a full-screen look set Padding to 0.",
 			duration: 8000,
 		});
 	}, [
 		autoSuggestedVideoPathRef,
+		setAutoSuggestZoomsTrigger,
 		duration,
 		isCurrent,
 		isPreviewReady,

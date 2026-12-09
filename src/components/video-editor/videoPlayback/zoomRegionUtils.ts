@@ -187,6 +187,69 @@ function getConnectedRegionHold(timeMs: number, connectedPairs: ConnectedRegionP
 	return null;
 }
 
+/**
+ * Multi-monitor recordings: ordinary zoom regions (auto-zoom on the cursor, manual zooms) are
+ * layered ON TOP of the monitor camera. Their depth is relative to the monitor view, so depth
+ * 1.5x means 1.5x closer than the monitor fills the frame. The focus is kept inside the monitor
+ * window so a zoom never shows the neighbouring monitor.
+ */
+function layerZoomsOnMonitorCamera(
+	regions: ZoomRegion[],
+	timeMs: number,
+	camera: { region: ZoomRegion; scale: number },
+	options: DominantRegionOptions,
+) {
+	const base = {
+		region: camera.region,
+		strength: 1,
+		blendedScale: camera.scale,
+		transition: null,
+	};
+
+	let best: { region: ZoomRegion; strength: number } | null = null;
+	for (const region of regions) {
+		if (region.monitorFollow) continue;
+		const strength = computeRegionStrength(region, timeMs, options);
+		if (strength <= 0) continue;
+		if (
+			!best ||
+			strength > best.strength ||
+			(strength === best.strength && region.startMs > best.region.startMs)
+		) {
+			best = { region, strength };
+		}
+	}
+	if (!best) {
+		return base;
+	}
+
+	const targetScale = camera.scale * ZOOM_DEPTH_SCALES[best.region.depth];
+	const halfWindow = 1 / (2 * camera.scale);
+	const halfView = 1 / (2 * targetScale);
+	const limit = Math.max(0, halfWindow - halfView);
+	const windowCx = camera.region.focus.cx;
+	const targetCx = Math.min(
+		windowCx + limit,
+		Math.max(windowCx - limit, best.region.focus.cx),
+	);
+	const targetCy = clampFocusToScale(best.region.focus, targetScale).cy;
+	const mix = Math.min(1, Math.max(0, best.strength));
+
+	return {
+		region: {
+			...camera.region,
+			focus: {
+				cx: windowCx + (targetCx - windowCx) * mix,
+				cy: camera.region.focus.cy + (targetCy - camera.region.focus.cy) * mix,
+			},
+			mode: "manual" as const,
+		},
+		strength: 1,
+		blendedScale: camera.scale + (targetScale - camera.scale) * mix,
+		transition: null,
+	};
+}
+
 export function findDominantRegion(
 	regions: ZoomRegion[],
 	timeMs: number,
@@ -200,12 +263,7 @@ export function findDominantRegion(
 	// Multi-monitor recordings: a dedicated camera path replaces the ordinary zoom regions.
 	const monitorCamera = computeMonitorFollowCamera(regions, timeMs, options.monitorGeometry);
 	if (monitorCamera) {
-		return {
-			region: monitorCamera.region,
-			strength: 1,
-			blendedScale: monitorCamera.scale,
-			transition: null,
-		};
+		return layerZoomsOnMonitorCamera(regions, timeMs, monitorCamera, options);
 	}
 
 	const connectedPairs = options.connectZooms ? getConnectedRegionPairs(regions) : [];

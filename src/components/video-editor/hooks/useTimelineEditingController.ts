@@ -164,6 +164,7 @@ export function useTimelineEditingController(input: Input) {
 		normalizedCursorTelemetry: cursor.normalizedCursorTelemetry,
 		zoomRegions: timeline.zoomRegions,
 		setZoomRegions: timeline.setZoomRegions,
+		setAutoSuggestZoomsTrigger: input.setAutoSuggestZoomsTrigger,
 		nextZoomIdRef: input.nextZoomIdRef,
 		autoSuggestedVideoPathRef: input.autoSuggestedVideoPathRef,
 		pendingFreshRecordingAutoZoomPathRef: input.pendingFreshRecordingAutoZoomPathRef,
