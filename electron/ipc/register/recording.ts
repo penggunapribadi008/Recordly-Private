@@ -425,8 +425,9 @@ export function registerRecordingHandlers(
 		"start-native-screen-recording",
 		async (_, source: SelectedSource, options?: NativeMacRecordingOptions) => {
 			// Capture starts before the renderer publishes its recording-state
-			// transition, so protect the HUD at the actual capture boundary.
-			reassertHudOverlayCaptureProtection();
+			// transition, so protect the HUD at the actual capture boundary. Off/on in one step,
+			// before any capture process exists, so nothing can be captured in between.
+			reassertHudOverlayCaptureProtection({ cycle: true });
 			const visibleWindowBounds = source.id?.startsWith("window:")
 				? await bringSelectedWindowForward(source)
 				: null;

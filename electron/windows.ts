@@ -147,26 +147,36 @@ export function getHudOverlayCaptureProtectionEnabled(): boolean {
 	return loadHudOverlayCaptureProtectionSetting();
 }
 
-function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): void {
+function applyHudOverlayCaptureProtectionToWindow(
+	hud: BrowserWindow,
+	enabled: boolean,
+	options?: { cycle?: boolean },
+): void {
 	if (!supportsHudCaptureProtection(process.platform)) {
 		return;
 	}
 
 	try {
+		// A freshly created transparent window can keep showing up in captures even though
+		// protection was set; switching it off and on again (what toggling the menu item does)
+		// makes Windows pick it up. Done in one synchronous step, so no frame is captured between.
+		if (enabled && options?.cycle) {
+			hud.setContentProtection(false);
+		}
 		hud.setContentProtection(enabled);
 	} catch (error) {
 		console.warn("Failed to apply HUD capture protection:", error);
 	}
 }
 
-export function reassertHudOverlayCaptureProtection(): boolean {
+export function reassertHudOverlayCaptureProtection(options?: { cycle?: boolean }): boolean {
 	const enabled = loadHudOverlayCaptureProtectionSetting();
 	const hud = getHudOverlayWindow();
 	if (!hud) {
 		return enabled;
 	}
 
-	applyHudOverlayCaptureProtectionToWindow(hud, enabled);
+	applyHudOverlayCaptureProtectionToWindow(hud, enabled, options);
 
 	return enabled;
 }
@@ -514,6 +524,16 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}
 		win.moveTop();
 		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		// Once the window has really painted, switch protection off and on (see above).
+		for (const delayMs of [250, 1200, 3000]) {
+			setTimeout(() => {
+				if (!win.isDestroyed()) {
+					applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture, {
+						cycle: true,
+					});
+				}
+			}, delayMs);
+		}
 		if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
 			win.setIgnoreMouseEvents(false);
 			setTimeout(() => {

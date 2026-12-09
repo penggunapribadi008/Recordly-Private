@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { isValidAccelerator } from "../../../electron/recordingHotkeys";
 import {
+	acceleratorFromKeyEvent,
 	formatHotkeyLabel,
 	nextHotkeyPreset,
 	PAUSE_RESUME_PRESETS,
@@ -32,5 +34,58 @@ describe("formatHotkeyLabel", () => {
 		expect(formatHotkeyLabel("CommandOrControl+Alt+R", false)).toBe("Ctrl + Alt + R");
 		expect(formatHotkeyLabel("CommandOrControl+Alt+R", true)).toBe("Cmd + Alt + R");
 		expect(formatHotkeyLabel("F9", false)).toBe("F9");
+	});
+});
+
+describe("acceleratorFromKeyEvent", () => {
+	const press = (
+		code: string,
+		mods: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {},
+	) => ({
+		code,
+		ctrlKey: false,
+		altKey: false,
+		shiftKey: false,
+		metaKey: false,
+		...mods,
+	});
+
+	it("builds accelerators from modifier + key", () => {
+		expect(
+			acceleratorFromKeyEvent(press("KeyK", { ctrlKey: true, shiftKey: true }), false),
+		).toBe("CommandOrControl+Shift+K");
+		expect(acceleratorFromKeyEvent(press("Digit7", { altKey: true }), false)).toBe("Alt+7");
+		expect(acceleratorFromKeyEvent(press("ArrowUp", { ctrlKey: true }), false)).toBe(
+			"CommandOrControl+Up",
+		);
+	});
+
+	it("uses Cmd as CommandOrControl on macOS and keeps Ctrl separate", () => {
+		expect(acceleratorFromKeyEvent(press("KeyK", { metaKey: true }), true)).toBe(
+			"CommandOrControl+K",
+		);
+		expect(acceleratorFromKeyEvent(press("KeyK", { metaKey: true, ctrlKey: true }), true)).toBe(
+			"CommandOrControl+Control+K",
+		);
+	});
+
+	it("allows F-keys alone but not a plain letter", () => {
+		expect(acceleratorFromKeyEvent(press("F9"), false)).toBe("F9");
+		expect(acceleratorFromKeyEvent(press("KeyK"), false)).toBeNull();
+	});
+
+	it("ignores modifier-only and unsupported keys", () => {
+		expect(acceleratorFromKeyEvent(press("ControlLeft", { ctrlKey: true }), false)).toBeNull();
+		expect(acceleratorFromKeyEvent(press("Numpad1", { ctrlKey: true }), false)).toBeNull();
+	});
+
+	it("produces accelerators the main process accepts", () => {
+		for (const code of ["KeyR", "Digit0", "F12", "Space", "ArrowLeft", "Minus", "Backslash"]) {
+			const accelerator = acceleratorFromKeyEvent(
+				press(code, { ctrlKey: true, altKey: true }),
+				false,
+			);
+			expect(isValidAccelerator(accelerator)).toBe(true);
+		}
 	});
 });

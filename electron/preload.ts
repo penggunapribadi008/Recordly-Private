@@ -648,6 +648,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return ipcRenderer.invoke("set-recording-hotkeys", hotkeys);
 	},
+	setRecordingHotkeysSuspended: (suspended: boolean) => {
+		return ipcRenderer.invoke("set-recording-hotkeys-suspended", suspended);
+	},
 	onStopRecordingFromTray: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("stop-recording-from-tray", listener);

@@ -35,6 +35,8 @@ interface SourceSelectorProps {
 	onOpenChange?: (open: boolean) => void;
 	/** Optional custom trigger element */
 	children?: React.ReactNode;
+	/** Shown at the very top of the list, above the screens (e.g. "Record all monitors"). */
+	header?: React.ReactNode;
 }
 
 /**
@@ -46,9 +48,10 @@ export const SourceSelectorContent = ({
 	selectedSource = "Screen",
 	loading = false,
 	onSourceSelect = () => undefined,
+	header,
 }: Pick<
 	SourceSelectorProps,
-	"screenSources" | "windowSources" | "selectedSource" | "loading" | "onSourceSelect"
+	"screenSources" | "windowSources" | "selectedSource" | "loading" | "onSourceSelect" | "header"
 >) => {
 	const t = useScopedT("launch");
 	const renderSourceItem = (source: DesktopSource, index: number) => {
@@ -102,14 +105,18 @@ export const SourceSelectorContent = ({
 
 	if (loading && !hasAnySources) {
 		return (
-			<div className="flex items-center justify-center py-8">
-				<div className="animate-spin rounded-full h-5 w-5 border-b-2 source-selector-accent-border" />
-			</div>
+			<>
+				{header ? <div className="p-2 pb-0">{header}</div> : null}
+				<div className="flex items-center justify-center py-8">
+					<div className="animate-spin rounded-full h-5 w-5 border-b-2 source-selector-accent-border" />
+				</div>
+			</>
 		);
 	}
 
 	return (
 		<div className="max-h-[320px] overflow-y-auto overflow-x-hidden p-2 source-selector-scroll">
+			{header}
 			{hasAnySources ? (
 				<>
 					{screenSources.length > 0 ? (
@@ -168,6 +175,7 @@ export const SourceSelector = React.memo(function SourceSelector({
 	open: propsOpen,
 	onOpenChange: propsOnOpenChange,
 	children,
+	header,
 }: SourceSelectorProps) {
 	// Internal state for standalone/uncontrolled use
 	const [internalOpen, setInternalOpen] = useState(false);
@@ -340,6 +348,7 @@ export const SourceSelector = React.memo(function SourceSelector({
 					selectedSource={selectedSource}
 					loading={loading}
 					onSourceSelect={onSourceSelect}
+					header={header}
 				/>
 			</PopoverContent>
 		</Popover>

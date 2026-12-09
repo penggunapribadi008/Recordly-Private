@@ -71,6 +71,17 @@ export function setupRecordingHotkeys(dispatch: (action: RecordingHotkeyAction) 
 
 	ipcMain.handle("get-recording-hotkeys", () => currentRegistration);
 
+	// While the user presses a new key combination in the settings, the old global shortcuts
+	// must not fire (they would start a recording). Nothing is saved by this.
+	ipcMain.handle("set-recording-hotkeys-suspended", (_event, suspended: unknown) => {
+		if (suspended === true) {
+			unregisterRecordingHotkeys();
+		} else {
+			registerRecordingHotkeys();
+		}
+		return true;
+	});
+
 	ipcMain.handle("set-recording-hotkeys", (_event, raw: unknown) => {
 		const hotkeys = sanitizeRecordingHotkeys(raw);
 		writeAppSetting(RECORDING_HOTKEYS_SETTING_KEY, hotkeys);

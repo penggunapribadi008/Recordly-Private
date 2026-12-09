@@ -633,6 +633,7 @@ interface Window {
 			hotkeys: { enabled: boolean; toggleRecording: string; pauseResume: string };
 			failed: Array<"toggle-recording" | "pause-resume">;
 		}>;
+		setRecordingHotkeysSuspended: (suspended: boolean) => Promise<boolean>;
 		onStopRecordingFromTray: (callback: () => void) => () => void;
 		onRecordingStateChanged: (
 			callback: (state: { recording: boolean; sourceName: string }) => void,
